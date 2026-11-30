@@ -14,3 +14,4 @@
 ## 3. PR review follow-up
 
 - [x] 3.1 Include sanitized execution evidence and the completed cross-platform AOT CI outcome in the review snapshot.
+- [x] 3.2 Keep offline status/logout independent of next-login provider validation; add regression and isolated CLI verification.

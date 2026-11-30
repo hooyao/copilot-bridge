@@ -43,9 +43,20 @@ public sealed class AuthService : IAuthService, IDisposable
         : this(
             httpClientFactory,
             onDeviceCodeIssued,
-            AuthenticationOptions.FromConfiguration(new ConfigurationBuilder()
-                .AddBridgeAppSettings().Build()))
+            new ConfigurationBuilder().AddBridgeAppSettings().Build())
     {
+    }
+
+    internal AuthService(
+        IHttpClientFactory httpClientFactory,
+        Action<DeviceCodeChallenge>? onDeviceCodeIssued,
+        IConfiguration configuration)
+        : this(httpClientFactory, onDeviceCodeIssued,
+            GitHubOAuthLoginProvider.OfficialCopilotPlugin,
+            configuration.GetValue("Authentication:EncryptCredentials", true))
+    {
+        // Standalone status/logout/diagnostics need only storage selection.
+        // Explicit login and server composition validate the next-login provider.
     }
 
     internal AuthService(

@@ -8,31 +8,33 @@
   "resolvedModel": "gpt-6-astra",
   "scenario": "Gpt56ToAstra",
   "clientExitCode": 0,
-  "durationSeconds": 24.6550176,
-  "dispatchThreadId": "01a22ab5-459f-7923-9b4a-d8ffcda8d2a1",
+  "durationSeconds": 25.3454684,
+  "dispatchThreadId": "01a22ac5-63f3-7353-985b-b8add328b28d",
   "dispatchWindow": {
-    "sinceUnix": 1796012848,
-    "untilUnix": 1796012878,
-    "rowCount": 243,
+    "sinceUnix": 1796013904,
+    "untilUnix": 1796013935,
+    "rowCount": 236,
     "routerDispatchFatals": [],
     "errorRows": [],
     "retryRows": []
   },
   "toolRoundTrips": [
     {
-      "callId": "call_D043YCB9T752N39fLjtcq2Uk",
+      "callId": "call_TFJ3Kn29P2Hb6lAljysA5PNl",
       "tool": "exec",
       "callType": "custom_tool_call",
       "matchingOutputType": "custom_tool_call_output",
-      "commandResults": [
-        {
-          "exitCode": 0,
-          "output": "<isolated working directory>\n"
-        }
-      ]
+      "commandResults": []
     },
     {
-      "callId": "call_8LQn0A9Itp4RQAutt94ZYqDz",
+      "callId": "call_rhfPSqgT1fReBZvhhzIFFR1T",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": []
+    },
+    {
+      "callId": "call_qQjCNa0W0Uh27LsEO3ofzA5u",
       "tool": "exec",
       "callType": "custom_tool_call",
       "matchingOutputType": "custom_tool_call_output",
@@ -44,19 +46,26 @@
       ]
     },
     {
-      "callId": "call_0wdxF31w36bI2irldI4er7uf",
+      "callId": "call_2VJVK1Qj2KIFkI8K064Qqmj4",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": []
+    },
+    {
+      "callId": "call_EUByko4pcWWBt4vwKej40VHE",
       "tool": "exec",
       "callType": "custom_tool_call",
       "matchingOutputType": "custom_tool_call_output",
       "commandResults": [
         {
           "exitCode": 0,
-          "output": "Both assertions passed.\r\n"
+          "output": ""
         }
       ]
     },
     {
-      "callId": "call_2MMo6zUeRoRvixIZ9WIMz8WT",
+      "callId": "call_cufFXJ4u8m7CzbV9SGOFj32F",
       "tool": "exec",
       "callType": "custom_tool_call",
       "matchingOutputType": "custom_tool_call_output",
@@ -69,7 +78,7 @@
     }
   ],
   "acceptance": {
-    "matchingCalls": 4,
+    "matchingCalls": 6,
     "expectedSum": 26,
     "expectedSumOfSquares": 204,
     "confirmationCanary": "plaintext-credential-canary-62741",
@@ -91,6 +100,22 @@
       "linux-x64",
       "osx-arm64"
     ],
-    "testedCommit": "d1b1bc9426bd4fb7c459131c73b2446ffbce9f8f"
+    "testedCommit": "d1b1bc9426bd4fb7c459131c73b2446ffbce9f8f",
+    "scope": "Completed original feature run; the offline-provider follow-up must pass current PR checks before merge."
+  },
+  "testedAuthServiceSourceSha256": "180e9563d4abcfe1c338254ca39c00323b589565fe6d6244fb213391f262d82c",
+  "offlineInvalidProviderRegression": {
+    "encrypted": {
+      "statusExit": 0,
+      "logoutExit": 0,
+      "loginExit": 1
+    },
+    "plaintext": {
+      "statusExit": 0,
+      "logoutExit": 0,
+      "loginExit": 1
+    },
+    "serverStartupRejectedInvalidProvider": true,
+    "unitTestCount": 2033
   }
 }

@@ -614,3 +614,12 @@ All server and standalone authentication readers and writers SHALL use the start
 - **WHEN** the operator runs auth login with a credential unreadable in the selected mode
 - **THEN** the old file remains intact until successful authorization
 - **AND** success atomically replaces it with a credential stored in the selected mode.
+
+### Requirement: Offline credential operations do not validate the next login provider
+
+Standalone credential status and logout SHALL use the configured storage encryption without requiring a valid next-login OAuth provider. Provider validation SHALL remain required before explicit login and server startup. Existing credentials SHALL retain their recorded issuer and version semantics.
+
+#### Scenario: Invalid custom App with a readable credential
+- **WHEN** UseCustomAppId is true and CustomAppId is blank while the stored credential matches the selected encryption mode
+- **THEN** auth status can read the credential and auth logout can delete it
+- **AND** explicit auth login and server startup reject the invalid next-login provider.

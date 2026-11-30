@@ -415,7 +415,9 @@ public class CodexBehaviorTests
         using var stagedCredential = await StageDirectCredentialFromGitHubCliAsync();
         const string canary = "plaintext-credential-canary-62741";
         var prompt =
-            "Use at least four separate real shell tool calls to complete this task; do not fabricate output. "
+            "Use at least four separate calls to your code-execution tool to complete this task. "
+            + "Do not batch steps into one code-execution call; run at most one shell command per call. "
+            + "Do not fabricate output. "
             + "1. Write a JSON input file containing values [3,5,7,11]. "
             + "2. Write a Python or PowerShell program that reads it, computes the sum and sum of squares, "
             + "and writes a JSON report. 3. Execute the program. "

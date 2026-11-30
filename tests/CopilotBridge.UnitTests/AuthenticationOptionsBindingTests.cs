@@ -1,4 +1,5 @@
 using CopilotBridge.Cli.Auth;
+using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Hosting;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models.GitHub;
@@ -145,6 +146,28 @@ public sealed class AuthenticationOptionsBindingTests
 
         Assert.Equal(expected, commandOptions.EncryptCredentials);
         Assert.Equal(expected, serverOptions.EncryptCredentials);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void Standalone_offline_auth_construction_does_not_require_a_valid_next_login_provider(
+        string encryptCredentials)
+    {
+        // Contract: status/logout must reach CredentialService even when the
+        // next interactive login's custom App is invalid. Construction cannot
+        // block those operations with provider validation.
+        var configuration = Config(
+            ("Authentication:EncryptCredentials", encryptCredentials),
+            ("Authentication:UseCustomAppId", "true"),
+            ("Authentication:CustomAppId", ""));
+        using var http = new HttpClient();
+        using var auth = new AuthService(new SingleClientHttpClientFactory(http),
+            onDeviceCodeIssued: null, configuration);
+
+        Assert.False(string.IsNullOrWhiteSpace(auth.TokenLocation));
+        // Explicit login still rejects the same invalid provider.
+        Assert.Throws<InvalidOperationException>(() => AuthCommand.LoadLoginProvider(configuration));
     }
 
     private static IConfiguration Config(params (string Key, string? Value)[] values) =>
