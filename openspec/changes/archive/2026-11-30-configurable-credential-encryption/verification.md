@@ -37,3 +37,8 @@ run above is the passing verdict.
 
 This is an at-rest storage feature, with no client wire-protocol changes. Native AOT
 publication is validated by the PR/release workflows rather than this JIT client run.
+
+The reviewable, sanitized manifest and tool-output/log digest are committed in
+[client-execution-evidence.json](client-execution-evidence.json). The original raw
+manifest, trace, stdout, and SQLite database remain local. The referenced CI run
+passed Debug/unit checks and Native AOT publication on all four supported targets.

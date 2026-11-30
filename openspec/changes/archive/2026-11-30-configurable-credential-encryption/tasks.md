@@ -10,3 +10,7 @@
 - [x] 2.2 Mutation-check the new contracts and run the non-integration test suite.
 - [x] 2.3 Verify composed offline CLI behavior in an isolated directory and validate OpenSpec artifacts.
 - [x] 2.4 Run a real Codex complex tool task through plaintext credential storage and inspect the matching client-owned dispatch log before shipping.
+
+## 3. PR review follow-up
+
+- [x] 3.1 Include sanitized execution evidence and the completed cross-platform AOT CI outcome in the review snapshot.
