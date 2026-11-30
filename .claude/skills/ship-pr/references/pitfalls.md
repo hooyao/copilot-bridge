@@ -12,7 +12,7 @@ so it read `0` every tick and never fired — while the reviewer had *already*
 commented. Multiple wasted waits.
 **Fix:** `pr-status.sh` checks every `gh` call and prints `STATUS_ERROR=1` + exits
 non-zero on any failure. A failed call can never be read as "0 / all clear". And the
-loop is driven by `/loop`, not a background poller.
+checks run in the active task using available host tools, not a background poller.
 
 ## 2. Polling the wrong field (`reviews[]` length)
 
@@ -39,7 +39,7 @@ that the latest reviewed head still equals the PR head.
 **What happened:** saw an empty `reviewed` event (round N) and concluded Copilot was
 done — but it then posted more comments on the just-archived spec a moment later.
 **Fix:** "done" = a `reviewed` event landed after your last push AND `OPEN_COMMENTS=0`.
-When unsure, one more `/loop` tick costs nothing. (In the origin session the user had
+When unsure, wait for another status check. (In the origin session the user had
 to interject "wait, Copilot has comments again" — the skill now waits for the
 unresolved count, not a vibe.)
 

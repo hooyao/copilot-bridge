@@ -7,8 +7,8 @@ rotation, replay, concurrency, Native AOT, and secret-free diagnostics.
 ## Requirements
 ### Requirement: One versioned executable-local credential file
 
-The system SHALL use only encrypted `<exe-dir>/github_credentials.dat` as the runtime
-credential authority. Its decrypted source-generated JSON SHALL contain a required
+The system SHALL use only `<exe-dir>/github_credentials.dat` as the runtime
+credential authority. Authentication.EncryptCredentials SHALL default to true when omitted and SHALL select OS-specific encryption when true or plaintext JSON when false. The source-generated JSON SHALL contain a required
 version that determines the complete credential semantics without consulting the
 filename or token prefix. Unknown versions SHALL fail closed without mutation.
 
@@ -43,7 +43,7 @@ filename or token prefix. Unknown versions SHALL fail closed without mutation.
 
 ### Requirement: Both legacy files migrate transactionally
 
-When the new file is absent, the system SHALL migrate both historical formats under
+When encryption is enabled and the new file is absent, the system SHALL migrate both historical formats under
 one cross-process mutation lock. It SHALL prefer a valid
 `github_credentials.v2.dat`, otherwise use a valid `github_token.dat`. It SHALL
 atomically commit and re-open the new version-1 file before deleting both old files.
@@ -132,11 +132,11 @@ preserve the credential.
   and returns an actionable login-required error without automatic Device Flow.
 
 ### Requirement: Complete GitHub OAuth credential state is preserved securely
-The system SHALL preserve the access token, issuing OAuth client ID, every expiry and rotating refresh-token field returned by GitHub device authorization, and an opaque credential-instance identity in a versioned credential record protected by the existing OS-specific token protector. A fresh device login SHALL mint a new identity while refresh rotation SHALL preserve it. Credential serialization SHALL use the source-generated JSON context, and no credential field SHALL be written in plaintext.
+The system SHALL preserve the access token, issuing OAuth client ID, every expiry and rotating refresh-token field returned by GitHub device authorization, and an opaque credential-instance identity in a versioned credential record stored using the configured encryption mode. A fresh device login SHALL mint a new identity while refresh rotation SHALL preserve it. Credential serialization SHALL use the source-generated JSON context, and credential fields SHALL be written in plaintext only when Authentication.EncryptCredentials is false. Atomic replacement, verified readback, and Unix owner-only permissions SHALL apply in both modes.
 
 #### Scenario: Device flow returns a refreshable credential
 - **WHEN** GitHub completes device authorization with `access_token`, `expires_in`, `refresh_token`, and `refresh_token_expires_in`
-- **THEN** the system persists all four values, their derived UTC deadlines, token type, and scope in the encrypted versioned record before reporting login success
+- **THEN** the system persists all four values, their derived UTC deadlines, token type, and scope in the versioned record using the configured storage mode before reporting login success
 
 #### Scenario: Device flow returns a non-expiring credential
 - **WHEN** GitHub completes device authorization without expiry or refresh-token fields
@@ -317,11 +317,11 @@ token-derived identifier, hash, or decrypted credential payload.
 - **THEN** startup and authentication lifecycle events reach the full rolling log rather than a disposed bootstrap logger.
 
 ### Requirement: Authentication changes remain Native AOT and cross-platform compatible
-The credential records, OAuth requests, and responses SHALL use source-generated JSON metadata and the existing runtime OS dispatch for token protection. The change SHALL add no reflection-based serialization, runtime-loaded assembly, or unprotected platform-specific credential path.
+The credential records, OAuth requests, and responses SHALL use source-generated JSON metadata and the existing runtime OS dispatch when encryption is enabled. The change SHALL add no reflection-based serialization, runtime-loaded assembly, or unguarded platform-specific API call.
 
 #### Scenario: Native AOT build reads a versioned credential
 - **WHEN** a published Native AOT binary loads, refreshes, and persists the credential on a supported OS
-- **THEN** serialization succeeds through registered JSON metadata and the record remains protected by DPAPI on Windows or the derived-key protector with owner-only file permissions on Linux and macOS
+- **THEN** serialization succeeds through registered JSON metadata and the record follows Authentication.EncryptCredentials: DPAPI on Windows or the derived-key protector on Linux/macOS when true, plaintext JSON when false, with owner-only file permissions on Unix in both modes
 
 ### Requirement: Copilot CAPI authentication rejection triggers one safe replay
 
@@ -475,7 +475,7 @@ recorded provider semantics until an explicit login replaces them.
 
 - **WHEN** the operator changes `UseCustomAppId` or `CustomAppId` without running
   `auth login`
-- **THEN** the existing encrypted credential continues using and refreshing with its
+- **THEN** the existing credential continues using and refreshing with its
   recorded issuer and version semantics
 - **AND** the new setting controls only the next interactive login.
 
@@ -512,7 +512,7 @@ terminally rather than replaying the same bearer.
 #### Scenario: Project refresh credential is rejected
 
 - **WHEN** GitHub reports that the version-4 refresh token is invalid, expired, or revoked
-- **THEN** the bridge preserves the last committed encrypted record, stops automatic
+- **THEN** the bridge preserves the last committed credential record, stops automatic
   refresh looping, and requires interactive login.
 
 #### Scenario: Refreshable version 4 receives CAPI 401
@@ -585,3 +585,32 @@ client and both Windows Native AOT executables have been produced.
 - **THEN** Release win-x64 Native AOT publication produces both `copilot-bridge.exe`
   and `copilot-updater.exe`
 - **AND** the bridge binary contains no OAuth client secret.
+
+### Requirement: Storage mode changes require explicit login
+
+All server and standalone authentication readers and writers SHALL use the startup-selected Authentication.EncryptCredentials value. A file unreadable under that selection SHALL cause an actionable error naming the setting and instructing the operator to run auth login, without leaking credential contents or mutating the file. The system SHALL NOT automatically convert storage modes.
+
+#### Scenario: Encryption disabled with an encrypted authority
+- **WHEN** Authentication.EncryptCredentials is false and github_credentials.dat contains encrypted bytes
+- **THEN** loading fails with an instruction to run auth login and the selected false setting
+- **AND** the existing file remains byte-for-byte unchanged.
+
+#### Scenario: Encryption enabled with a plaintext authority
+- **WHEN** Authentication.EncryptCredentials is true and github_credentials.dat contains plaintext JSON
+- **THEN** loading fails with an instruction to run auth login and the selected true setting
+- **AND** the existing file remains byte-for-byte unchanged.
+
+#### Scenario: Plaintext login and refresh
+- **WHEN** encryption is disabled and login or refresh succeeds
+- **THEN** the complete credential record is atomically committed as plaintext JSON
+- **AND** subsequent status and lease reads can use it without a protector.
+
+#### Scenario: Plaintext mode with only legacy encrypted inputs
+- **WHEN** encryption is disabled, the authority is absent, and a legacy credential file exists
+- **THEN** loading reports that the credential cannot be read and auth login is required
+- **AND** no legacy credential is converted or deleted.
+
+#### Scenario: Explicit login replaces an unreadable authority
+- **WHEN** the operator runs auth login with a credential unreadable in the selected mode
+- **THEN** the old file remains intact until successful authorization
+- **AND** success atomically replaces it with a credential stored in the selected mode.

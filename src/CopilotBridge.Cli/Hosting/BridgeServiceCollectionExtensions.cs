@@ -180,15 +180,16 @@ internal static class BridgeServiceCollectionExtensions
         services.AddSingleton(sp =>
         {
             var logger = sp.GetRequiredService<ILogger<CredentialService>>();
+            var authentication = sp.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
             return new CredentialService(
                 sp.GetRequiredService<IHttpClientFactory>(),
                 TokenStore.CreateUnifiedCredentialStore(
-                    message => logger.LogInformation("{CredentialEvent}", message)),
+                    message => logger.LogInformation("{CredentialEvent}", message),
+                    encryptCredentials: authentication.EncryptCredentials),
                 TimeProvider.System,
                 logger,
                 deviceCodePrinter,
-                sp.GetRequiredService<IOptions<AuthenticationOptions>>()
-                    .Value.ResolveLoginProvider());
+                authentication.ResolveLoginProvider());
         });
         services.AddSingleton(sp => new AuthService(
             sp.GetRequiredService<IHttpClientFactory>(),

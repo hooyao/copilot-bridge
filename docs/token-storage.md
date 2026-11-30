@@ -1,12 +1,13 @@
 # Token storage security model
 
-The bridge persists GitHub OAuth state in one encrypted, versioned file beside the
+The bridge persists GitHub OAuth state in one versioned file beside the
 executable: `github_credentials.dat`. Fresh login implements the appsettings-selected
 GitHub OAuth Device Flow inside the bridge and requires no `gh` executable. The stock
 configuration selects the official Copilot Plugin App; an explicit custom-App opt-in
 uses the configured public client ID. Every secret-bearing
-file is encrypted on disk—never
-plaintext—but the encryption scheme is chosen per platform at runtime, because
+file is encrypted on disk by default. `Authentication.EncryptCredentials=false`
+explicitly selects plaintext JSON instead. When enabled, the encryption scheme is
+chosen per platform at runtime, because
 the strong OS-native facility used on Windows (DPAPI) has no portable equivalent
 we were willing to depend on.
 
@@ -19,7 +20,30 @@ whether the bridge's at-rest protection is sufficient for your host.
 > `AuthService` consumes only an immutable credential lease. Only the
 > `ITokenProtector` differs by platform.
 
-## The two schemes
+## Configuring credential encryption
+
+Set `Authentication.EncryptCredentials` in `appsettings.json`:
+
+```json
+"Authentication": {
+  "EncryptCredentials": false
+}
+```
+
+The default is `true`, including when the key is omitted. `false` stores the complete
+credential, including access and refresh tokens, as readable JSON in the same
+`github_credentials.dat`. Both modes use atomic replacement, verified readback, and
+Unix owner-only (`0600`) permissions. Serving and standalone authentication commands
+use the same executable-local configuration; restart after changing it.
+
+Existing files are not converted between modes. If the configured mode cannot read
+the file, the bridge reports the selected setting and asks you to run
+`copilot-bridge auth login`. The original file is preserved until successful explicit
+login replaces it. Plaintext mode also refuses automatic migration when only old
+encrypted credential files exist. Restoring the previous setting lets you read the
+original file again if it has not yet been replaced.
+
+## The two encryption schemes
 
 | Platform | Scheme | Key custody |
 | --- | --- | --- |
@@ -31,7 +55,7 @@ CPU architecture is irrelevant to the choice — DPAPI is an OS service, so
 
 ## Credential file, versions, and migration
 
-`<exe-dir>/github_credentials.dat` is the only runtime authority. Its decrypted
+`<exe-dir>/github_credentials.dat` is the only runtime authority. Its decoded
 source-generated JSON begins with a required semantic version:
 
 | Version | Meaning | CAPI authentication |
@@ -46,7 +70,7 @@ unknown version fails closed and leaves the file untouched.
 
 ### One-time migration
 
-If the new file is absent, the service holds `github_credentials.dat.lock`, rechecks,
+When encryption is enabled and the new file is absent, the service holds `github_credentials.dat.lock`, rechecks,
 then migrates in this order:
 
 1. decrypt/parse `github_credentials.v2.dat` and preserve every field;
@@ -82,7 +106,7 @@ the same cross-process lock. It is replaced only after GitHub terminally rejects
 and the operator runs `auth login`. Transient rate limits, server failures, and
 transport errors preserve the current record.
 
-The top-level `Authentication` configuration controls only the next explicit login.
+The `Authentication.UseCustomAppId` and `CustomAppId` settings control only the next explicit login.
 `UseCustomAppId=false` (stock default) uses the official Copilot Plugin public OAuth
 client ID and writes version 3. `UseCustomAppId=true` uses `CustomAppId` (stock value
 `Ov23liSD97ZYGfIEHAZE`) and writes version 4. Both use `read:user`, form-encoded RFC
@@ -92,7 +116,7 @@ Custom mode rejects a blank ID and the official Copilot Plugin ID (which must re
 version-3 exchange semantics). If the custom App has Device Flow disabled, the login
 error preserves GitHub's bounded `device_flow_disabled` code and HTTP status without
 echoing the response body.
-Changing appsettings never reinterprets or rewrites an existing credential; run
+Changing the OAuth App settings never reinterprets or rewrites an existing credential; run
 `auth login` after restart to replace it deliberately.
 If rejection recovery races a login from another process, the newer record remains
 authoritative and authentication is rebuilt from its own version, including a direct
@@ -147,7 +171,7 @@ used**:
 - The Linux Secret Service depends on a D-Bus session + a running keyring
   daemon, which **headless servers and containers usually don't have** — exactly
   where this bridge most often runs. (GitHub's own Copilot CLI hit this and fell
-  back to *plaintext* on headless Linux; we explicitly refuse plaintext.)
+  back to *plaintext* on headless Linux; our default uses derived-key encryption.)
 
 Instead, `DerivedKeyTokenProtector` derives its keys from a stable machine- and
 user-bound identity and encrypts with widely-available primitives.
@@ -203,7 +227,7 @@ brief window at default umask.
 
 ## Threat model
 
-**What it protects against (all platforms):**
+**What encryption protects against (all platforms, when enabled):**
 
 - A credential file being copied to another machine — the derived key won't match
   (different `machineId`), DPAPI won't decrypt → useless ciphertext.
@@ -211,7 +235,8 @@ brief window at default umask.
 
 Compatible version-2 GitHub CLI OAuth tokens carry broader GitHub scopes than the
 Copilot Plugin credential. Custom version-4 tokens carry the configured App's grant
-and a rotating refresh credential. Encryption and redaction therefore remain mandatory; the
+and a rotating refresh credential. Plaintext mode deliberately gives up at-rest encryption;
+anyone who can read the file can use its secrets. Redaction remains mandatory; the
 bridge never writes any credential to client configuration or command output.
 
 **Windows (DPAPI):** additionally, another user on the same machine cannot
@@ -244,10 +269,10 @@ ubiquity of the fallback path).
   wrong-machine/user, every tamper position, truncation, unknown version, blob
   layout). `MachineKeyProviderParseTests` covers `ParseIOPlatformUUID`.
 - **Credential lifecycle unit contracts:** `CredentialServiceMigrationTests`,
-  `GitHubOAuthContractTests`, `AuthServiceGitHubRecoveryTests`, and
-  `AuthenticationSecretRedactionTests` cover legacy migration, the encrypted
-  versioned authority, atomic/locked rotation, expiry/401 refresh, bounded failure, and
-  no-secret diagnostics.
+  `GitHubOAuthContractTests`, `AuthServiceGitHubRecoveryTests`,
+  `AuthenticationSecretRedactionTests`, and `CredentialEncryptionTests` cover legacy
+  migration, encrypted and plaintext persistence, mode mismatches, atomic/locked
+  rotation, expiry/401 refresh, bounded failure, and no-secret diagnostics.
 - **Real Linux/macOS (CI only):** `copilot-bridge debug selftest-tokenstore`
   (hidden command) runs the **real** machine-id probing + encrypt/decrypt
   round-trip + `0600` check against a temp file — non-destructive, no login

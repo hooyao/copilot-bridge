@@ -139,10 +139,14 @@ for win-x64, win-arm64, linux-x64, and osx-arm64.
    endpoint. Its CAPI requests use GitHub Copilot SDK's `copilot-developer-cli`
    integration identity; older credential versions retain `vscode-chat`. The setting
    controls only the next login; it never silently rewrites an
-   existing encrypted credential.
+   existing credential.
 
-   The bridge saves one encrypted, versioned `github_credentials.dat` beside the
-   executable. On upgrade it migrates the richer `github_credentials.v2.dat` or,
+   The bridge saves one versioned `github_credentials.dat` beside the executable,
+   encrypted by default. Set `Authentication.EncryptCredentials` to `false` in
+   `appsettings.json` to store the complete credential as plaintext JSON instead.
+   Restart after changing it. Existing files are not converted: a format mismatch
+   preserves the file and tells you to run `copilot-bridge auth login` to replace it.
+   With encryption enabled, an upgrade migrates the richer `github_credentials.v2.dat` or,
    when that cannot be read, `github_token.dat`; it verifies the new file before
    deleting both old files. A migrated version-1 Copilot Plugin credential keeps
    working and refreshing without login until GitHub genuinely rejects it. The next
@@ -472,12 +476,13 @@ native Anthropic surface. A few things differ from a paid Anthropic/OpenAI plan:
   timeouts](#long-thinking-timeouts).
 - **Cost counts against your Copilot subscription.** The bridge has no Anthropic
   key and never falls back to `api.anthropic.com`.
-- **Token storage is weaker off Windows.** Your GitHub token is always encrypted
-  at rest, but Windows uses OS-owned **DPAPI** while Linux/macOS use
+- **Token storage is weaker off Windows.** With `Authentication.EncryptCredentials=true`
+  (the default), Windows uses OS-owned **DPAPI** while Linux/macOS use
   **AES-256-CBC + HMAC** with a key derived from machine id + username (no OS
   keystore — so it works headless and stays AOT-clean). It protects the token
   file from being copied off the host, but a local attacker running as you on the
-  same host could re-derive the key. Full threat model in
+  same host could re-derive the key. Setting it to `false` stores readable access and
+  refresh tokens in the credential file. Full threat model in
   [`docs/token-storage.md`](docs/token-storage.md).
 
 ---
@@ -610,7 +615,7 @@ copilot-bridge auth copilot-status
 copilot-bridge debug list-models --all
 ```
 
-- `auth status` reports the single authoritative encrypted file, credential version,
+- `auth status` reports the single authoritative credential file, credential version,
   direct/exchanged mode, refreshability, generation, and deadlines—never token bytes.
 - `auth whoami` validates (and when possible refreshes) the stored GitHub OAuth
   credential.

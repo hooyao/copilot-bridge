@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CopilotBridge.Cli.Copilot;
+using CopilotBridge.Cli.Hosting;
+using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.GitHub;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -40,18 +43,29 @@ public sealed class AuthService : IAuthService, IDisposable
         : this(
             httpClientFactory,
             onDeviceCodeIssued,
-            GitHubOAuthLoginProvider.OfficialCopilotPlugin)
+            AuthenticationOptions.FromConfiguration(new ConfigurationBuilder()
+                .AddBridgeAppSettings().Build()))
     {
     }
 
     internal AuthService(
         IHttpClientFactory httpClientFactory,
         Action<DeviceCodeChallenge>? onDeviceCodeIssued,
-        GitHubOAuthLoginProvider loginProvider)
+        AuthenticationOptions authentication)
+        : this(httpClientFactory, onDeviceCodeIssued,
+            authentication.ResolveLoginProvider(), authentication.EncryptCredentials)
+    {
+    }
+
+    private AuthService(
+        IHttpClientFactory httpClientFactory,
+        Action<DeviceCodeChallenge>? onDeviceCodeIssued,
+        GitHubOAuthLoginProvider loginProvider,
+        bool encryptCredentials)
         : this(
             httpClientFactory,
             CreateDefaultCredentialService(
-                httpClientFactory, onDeviceCodeIssued, loginProvider),
+                httpClientFactory, onDeviceCodeIssued, loginProvider, encryptCredentials),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             enableBackgroundRefresh: true,
@@ -514,9 +528,10 @@ public sealed class AuthService : IAuthService, IDisposable
     private static CredentialService CreateDefaultCredentialService(
         IHttpClientFactory factory,
         Action<DeviceCodeChallenge>? onDeviceCodeIssued,
-        GitHubOAuthLoginProvider? loginProvider) => new(
+        GitHubOAuthLoginProvider? loginProvider,
+        bool encryptCredentials) => new(
             factory,
-            TokenStore.CreateUnifiedCredentialStore(),
+            TokenStore.CreateUnifiedCredentialStore(encryptCredentials: encryptCredentials),
             TimeProvider.System,
             NullLogger<CredentialService>.Instance,
             onDeviceCodeIssued,

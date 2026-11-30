@@ -28,6 +28,8 @@ public sealed class AuthenticationOptionsBindingTests
 
         var options = AuthenticationOptions.FromConfiguration(configuration);
 
+        Assert.True(options.EncryptCredentials);
+        Assert.True(bool.Parse(configuration["Authentication:EncryptCredentials"]!));
         Assert.False(options.UseCustomAppId);
         Assert.Equal(RequestedDefaultCustomAppId, options.CustomAppId);
         var provider = options.ResolveLoginProvider();
@@ -122,6 +124,27 @@ public sealed class AuthenticationOptionsBindingTests
         Assert.Equal(commandProvider, serverProvider);
         Assert.Equal("Ov23_SHARED_SELECTION", serverProvider.ClientId);
         Assert.True(serverProvider.IsDirect);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void Server_and_standalone_auth_share_encryption_selection_with_safe_default(
+        string? configuredValue, bool expected)
+    {
+        var configuration = configuredValue is null
+            ? Config()
+            : Config(("Authentication:EncryptCredentials", configuredValue));
+        var commandOptions = AuthCommand.LoadAuthenticationOptions(configuration);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBridgeServer(configuration);
+        using var serviceProvider = services.BuildServiceProvider();
+        var serverOptions = serviceProvider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+
+        Assert.Equal(expected, commandOptions.EncryptCredentials);
+        Assert.Equal(expected, serverOptions.EncryptCredentials);
     }
 
     private static IConfiguration Config(params (string Key, string? Value)[] values) =>

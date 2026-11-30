@@ -8,7 +8,8 @@ using CopilotBridge.Cli.Models.GitHub;
 namespace CopilotBridge.Cli.Auth;
 
 /// <summary>
-/// Low-level encrypted persistence for the single versioned credential file.
+/// Low-level persistence for the single versioned credential file. A null protector
+/// explicitly selects plaintext JSON; all other stores use the supplied encryption.
 /// Only CredentialService consumes this type at runtime.
 /// </summary>
 internal sealed class CredentialStore
@@ -18,7 +19,7 @@ internal sealed class CredentialStore
     private const string LegacyRawFileName = "github_token.dat";
     private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(15);
 
-    private readonly ITokenProtector _protector;
+    private readonly ITokenProtector? _protector;
     private readonly Action<string>? _diagnostic;
     private readonly Action<string>? _beforeCommit;
     private readonly Action<string>? _beforeMigrationVerification;
@@ -26,7 +27,7 @@ internal sealed class CredentialStore
 
     public CredentialStore(
         string directory,
-        ITokenProtector protector,
+        ITokenProtector? protector,
         Action<string>? diagnostic = null,
         Action<string>? beforeCommit = null,
         Action<string>? beforeMigrationVerification = null,
@@ -54,13 +55,13 @@ internal sealed class CredentialStore
         byte[] plaintext;
         try
         {
-            plaintext = _protector.Unprotect(File.ReadAllBytes(FilePath));
+            var blob = File.ReadAllBytes(FilePath);
+            plaintext = _protector is null ? blob : _protector.Unprotect(blob);
         }
         catch (Exception ex) when (
             ex is CryptographicException or IOException or UnauthorizedAccessException)
         {
-            throw new InvalidOperationException(
-                "The encrypted github_credentials.dat file cannot be read; it was left unchanged.", ex);
+            throw UnreadableCredential(FileName);
         }
 
         CredentialFileRecord record;
@@ -70,10 +71,9 @@ internal sealed class CredentialStore
                     plaintext, JsonContext.Default.CredentialFileRecord)
                 ?? throw new JsonException("Credential payload is empty.");
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            throw new InvalidOperationException(
-                "The decrypted github_credentials.dat payload is invalid; it was left unchanged.", ex);
+            throw UnreadableCredential(FileName);
         }
 
         Validate(record);
@@ -84,6 +84,10 @@ internal sealed class CredentialStore
     {
         var current = TryLoad();
         if (current is not null && !LegacyFilesExist()) return current;
+
+        // Encrypted legacy inputs are not converted into plaintext automatically.
+        if (current is null && _protector is null && LegacyFilesExist())
+            throw UnreadableCredential("Legacy credential files");
 
         using var mutationLock = AcquireLock(LockTimeout);
         using var legacyLock = AcquireLegacyLockIfRequired(LockTimeout);
@@ -99,6 +103,9 @@ internal sealed class CredentialStore
             }
             return current;
         }
+
+        if (_protector is null && LegacyFilesExist())
+            throw UnreadableCredential("Legacy credential files");
 
         // A fresh credential lifecycle has no historical writer to coordinate
         // with. Do not introduce the old v2 lock merely by checking login state.
@@ -209,7 +216,7 @@ internal sealed class CredentialStore
 
     private CredentialFileRecord? TryReadLegacyVersioned()
     {
-        if (!File.Exists(LegacyVersionedPath)) return null;
+        if (_protector is null || !File.Exists(LegacyVersionedPath)) return null;
         try
         {
             var plaintext = _protector.Unprotect(File.ReadAllBytes(LegacyVersionedPath));
@@ -234,7 +241,7 @@ internal sealed class CredentialStore
 
     private CredentialFileRecord? TryReadLegacyRaw()
     {
-        if (!File.Exists(LegacyRawPath)) return null;
+        if (_protector is null || !File.Exists(LegacyRawPath)) return null;
         try
         {
             var plaintext = _protector.Unprotect(File.ReadAllBytes(LegacyRawPath));
@@ -261,9 +268,15 @@ internal sealed class CredentialStore
         Validate(record);
         var plaintext = JsonSerializer.SerializeToUtf8Bytes(
             record, JsonContext.Default.CredentialFileRecord);
-        var encrypted = _protector.Protect(plaintext);
-        WriteBlobAtomic(FilePath, encrypted, _beforeCommit);
+        var blob = _protector is null ? plaintext : _protector.Protect(plaintext);
+        WriteBlobAtomic(FilePath, blob, _beforeCommit);
     }
+
+    private InvalidOperationException UnreadableCredential(string source) => new(
+        $"{source} cannot be read with Authentication:EncryptCredentials="
+        + (_protector is null ? "false (plaintext)" : "true (encrypted)")
+        + ". The credential files were left unchanged. Run `copilot-bridge auth login` "
+        + "to log in again and replace them using the selected storage mode.");
 
     private IDisposable AcquireLock(TimeSpan timeout)
         => AcquirePathLock(LockPath, timeout);

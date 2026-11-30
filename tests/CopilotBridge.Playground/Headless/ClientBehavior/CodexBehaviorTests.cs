@@ -410,6 +410,33 @@ public class CodexBehaviorTests
     }
 
     [Fact]
+    public async Task Codex_PlaintextCredential_DirectLeaseCompletesComplexToolChain_ForVerdict()
+    {
+        using var stagedCredential = await StageDirectCredentialFromGitHubCliAsync();
+        const string canary = "plaintext-credential-canary-62741";
+        var prompt =
+            "Use at least four separate real shell tool calls to complete this task; do not fabricate output. "
+            + "1. Write a JSON input file containing values [3,5,7,11]. "
+            + "2. Write a Python or PowerShell program that reads it, computes the sum and sum of squares, "
+            + "and writes a JSON report. 3. Execute the program. "
+            + "4. Use another command to validate that the report has sum 26 and sum of squares 204, "
+            + $"then write {canary} to a confirmation file only if both assertions pass. "
+            + "5. Read the report and confirmation file using a final tool call, report their contents, and stop.";
+
+        await DriveAndRecordAsync(
+            "codex-plaintext-credential",
+            prompt,
+            credentialSourceDirectory: stagedCredential.Path,
+            credentialStagingMode: CredentialStagingMode.PurposeBuiltPlaintextDirectVersionTwo,
+            expectedBridgeLogs:
+            [
+                "Copilot direct lease trigger=deadline outcome=success credential_version=2",
+            ],
+            scenario: ServeScenario.Gpt56ToAstra,
+            resolvedModel: ClientBehaviorSupport.LatestGptBackend);
+    }
+
+    [Fact]
     public async Task Codex_CopilotPluginVersionThree_ExchangeLeaseCompletesToolChain_ForVerdict()
     {
         var credentialSource = Environment.GetEnvironmentVariable(

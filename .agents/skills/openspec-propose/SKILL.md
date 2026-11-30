@@ -9,6 +9,8 @@ metadata:
   generatedBy: "1.4.1"
 ---
 
+Use the host agent's available tools for the actions below. Ask in ordinary chat if no user-input tool is available; no Claude-specific tool API is required.
+
 Propose a new change - create the change and generate all artifacts in one step.
 
 I'll create a change with artifacts:
@@ -26,7 +28,7 @@ When ready to implement, run /opsx:apply
 
 1. **If no clear input provided, ask what they want to build**
 
-   Use the **AskUserQuestion tool** (open-ended, no preset options) to ask:
+   Use the **available user-input mechanism** (open-ended, no preset options) to ask:
    > "What change do you want to work on? Describe what you want to build or fix."
 
    From their description, derive a kebab-case name (e.g., "add user authentication" → `add-user-auth`).
@@ -50,7 +52,7 @@ When ready to implement, run /opsx:apply
 
 4. **Create artifacts in sequence until apply-ready**
 
-   Use the **TodoWrite tool** to track progress through the artifacts.
+   Track progress through the artifacts using the host agent's task-list capability or a simple checklist.
 
    Loop through artifacts in dependency order (artifacts with no pending dependencies first):
 
@@ -77,7 +79,7 @@ When ready to implement, run /opsx:apply
       - Stop when all `applyRequires` artifacts are done
 
    c. **If an artifact requires user input** (unclear context):
-      - Use **AskUserQuestion tool** to clarify
+      - Use **available user-input mechanism** to clarify
       - Then continue with creation
 
 5. **Show final status**

@@ -23,17 +23,20 @@ internal static class AuthCommand
 
     public static async Task<int> LoginAsync()
     {
+        var authentication = LoadAuthenticationOptions();
         using var http = CreateHttpClient();
         using var auth = new AuthService(
             new SingleClientHttpClientFactory(http),
             OnDeviceCodeIssued,
-            LoadLoginProvider());
+            authentication);
 
         try
         {
             await auth.LoginAsync();
             Console.WriteLine();
-            Console.WriteLine("Login complete. Encrypted token saved to:");
+            Console.WriteLine(authentication.EncryptCredentials
+                ? "Login complete. Encrypted credential saved to:"
+                : "Login complete. Plaintext credential saved to:");
             Console.WriteLine($"  {auth.TokenLocation}");
             return 0;
         }
@@ -153,13 +156,16 @@ internal static class AuthCommand
     }
 
     internal static Models.GitHub.GitHubOAuthLoginProvider LoadLoginProvider(
+        IConfiguration? configuration = null) =>
+        LoadAuthenticationOptions(configuration).ResolveLoginProvider();
+
+    internal static AuthenticationOptions LoadAuthenticationOptions(
         IConfiguration? configuration = null)
     {
         configuration ??= new ConfigurationBuilder()
             .AddBridgeAppSettings()
             .Build();
-        return AuthenticationOptions.FromConfiguration(configuration)
-            .ResolveLoginProvider();
+        return AuthenticationOptions.FromConfiguration(configuration);
     }
 
     private static void OnDeviceCodeIssued(DeviceCodeChallenge challenge)

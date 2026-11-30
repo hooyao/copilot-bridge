@@ -5,7 +5,7 @@ using CopilotBridge.Cli.Models.GitHub;
 namespace CopilotBridge.Cli.Auth;
 
 /// <summary>
-/// Composes the process-default encrypted GitHub OAuth credential store. The
+/// Composes the process-default GitHub OAuth credential store. When enabled, the
 /// encryption scheme is chosen per platform
 /// at runtime:
 /// <list type="bullet">
@@ -13,9 +13,10 @@ namespace CopilotBridge.Cli.Auth;
 ///   The blob is bound to the current Windows user; Windows owns the key.</item>
 ///   <item><b>Linux / macOS</b> — AES-256-CBC + HMAC-SHA256 with a key derived from machine + user
 ///   identity (<see cref="DerivedKeyTokenProtector"/>), since DPAPI is Windows-only. Weaker than
-///   DPAPI/Keychain but never plaintext; see <c>docs/token-storage.md</c>.</item>
+///   DPAPI/Keychain; see <c>docs/token-storage.md</c>.</item>
 /// </list>
-/// <para>The sole runtime authority is the versioned, encrypted
+/// <para>When encryption is disabled, no protector is created and the same record is
+/// stored as plaintext JSON. The sole runtime authority is the versioned
 /// <c>github_credentials.dat</c> beside the executable. CredentialService owns
 /// migration, refresh, login, and cleanup.</para>
 /// <para>
@@ -33,11 +34,12 @@ internal static class TokenStore
     private static readonly byte[] s_entropy = "copilot-bridge.github_token.v1"u8.ToArray();
 
     // Lazily-created so the OS dispatch and any machine-id probing happen once, on first use.
-    private static readonly ITokenProtector s_protector = CreateProtector();
+    private static readonly Lazy<ITokenProtector> s_protector = new(CreateProtector);
 
     internal static CredentialStore CreateUnifiedCredentialStore(
-        Action<string>? diagnostic = null) =>
-        new(AppContext.BaseDirectory, s_protector, diagnostic);
+        Action<string>? diagnostic = null,
+        bool encryptCredentials = true) =>
+        new(AppContext.BaseDirectory, encryptCredentials ? s_protector.Value : null, diagnostic);
 
     private static ITokenProtector CreateProtector() =>
         OperatingSystem.IsWindows()
@@ -60,8 +62,8 @@ internal static class TokenStore
             var sample = Encoding.UTF8.GetBytes("self-test-token-中文-payload");
 
             // 1) Protect/Unprotect round-trip through the real protector (real machine-id on unix).
-            var blob = s_protector.Protect(sample);
-            var recovered = s_protector.Unprotect(blob);
+            var blob = s_protector.Value.Protect(sample);
+            var recovered = s_protector.Value.Unprotect(blob);
             if (!recovered.AsSpan().SequenceEqual(sample))
             {
                 output.WriteLine($"token-store self-test FAILED: round-trip mismatch ({scheme}).");
@@ -84,7 +86,7 @@ internal static class TokenStore
             }
 
             // 4) Read the written file back through the same load path.
-            var fromDisk = s_protector.Unprotect(File.ReadAllBytes(tempPath));
+            var fromDisk = s_protector.Value.Unprotect(File.ReadAllBytes(tempPath));
             if (!fromDisk.AsSpan().SequenceEqual(sample))
             {
                 output.WriteLine($"token-store self-test FAILED: on-disk round-trip mismatch ({scheme}).");

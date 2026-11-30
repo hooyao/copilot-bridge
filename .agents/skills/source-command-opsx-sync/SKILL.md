@@ -3,6 +3,8 @@ name: "source-command-opsx-sync"
 description: "Sync delta specs from a change to main specs"
 ---
 
+Use the host agent's available tools for the actions below. Ask in ordinary chat if no user-input tool is available; no Claude-specific tool API is required.
+
 # source-command-opsx-sync
 
 Use this skill when the user asks to run the migrated source command `opsx-sync`.
@@ -19,7 +21,7 @@ This is an **agent-driven** operation - you will read delta specs and directly e
 
 1. **If no change name provided, prompt for selection**
 
-   Run `openspec list --json` to get available changes. Use the **AskUserQuestion tool** to let the user select.
+   Run `openspec list --json` to get available changes. Use the **available user-input mechanism** to let the user select.
 
    Show changes that have delta specs (under `specs/` directory).
 

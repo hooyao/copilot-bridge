@@ -101,7 +101,9 @@ Full worked example (Sonnet 5): `references/add-model-walkthrough.md`. The loop:
    sends. For Claude models, verify `CopilotModelRegistry.Normalize` maps the
    client id → the canonical catalog id (usually identity for dotted ids; add a
    `Normalize` test if a date suffix or digit-pair merge is involved). For a
-   Claude model, consult the `claude-api` skill for the authoritative id string.
+   Claude model, consult the official Claude model documentation for the
+   authoritative id string; use a `claude-api` skill if one is available. The
+   live Copilot probe still determines which backend id this account accepts.
 2. **Probe the wire contract for the actual backend.** For Anthropic, add the
    new id to `ModelProfileProbe.AllModels` (thinking × effort) and probes mirroring
    the nearest known model: combined effort+adaptive-thinking (the shape Claude Code

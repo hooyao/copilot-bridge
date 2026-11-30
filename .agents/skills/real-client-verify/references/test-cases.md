@@ -84,6 +84,16 @@ Client `codex.exe` (`codex exec`), scenario `Passthrough`, route `/codex`.
 > a path by calling it "desktop-only / can't be tested" — either drive it headless (exec,
 > function tools) or capture its bytes and replay (collaboration, agent_message).
 
+### Plaintext credential storage
+
+Use `Codex_PlaintextCredential_DirectLeaseCompletesComplexToolChain_ForVerdict`
+for `Authentication.EncryptCredentials=false`. It stages only a validated,
+non-refreshable version-2 credential as plaintext inside an isolated bridge, then
+drives JSON input creation, a computation program, execution, independent assertions,
+and confirmation readback through the real Codex client. PASS requires at least four
+real call/output pairs, computed sum 26 and sum of squares 204, the completed canary,
+no aborted output, and zero router/dispatch fatals in the client-owned SQLite log.
+
 ## C. Claude Code → gpt (CC routed to a Codex backend)
 
 Client `claude.exe`, scenario `CcToGpt` (promotes the `claude-opus-5.5 → gpt-5.6-sol`

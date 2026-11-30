@@ -48,10 +48,10 @@ internal static class RootCli
         authWhoami.SetAction((_, _) => AuthCommand.WhoAmIAsync());
 
         var authStatus = new Command("status",
-            "Show encrypted credential format, source, and expiry (offline)");
+            "Show saved credential format, source, and expiry (offline)");
         authStatus.SetAction((_, _) => Task.FromResult(AuthCommand.Status()));
 
-        var authLogout = new Command("logout", "Delete the encrypted token");
+        var authLogout = new Command("logout", "Delete stored credentials");
         authLogout.SetAction((_, _) => Task.FromResult(AuthCommand.Logout()));
 
         var authCopilotStatus = new Command("copilot-status",
