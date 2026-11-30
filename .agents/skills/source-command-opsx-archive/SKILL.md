@@ -3,6 +3,8 @@ name: "source-command-opsx-archive"
 description: "Archive a completed change in the experimental workflow"
 ---
 
+Use the host agent's available tools for the actions below. Ask in ordinary chat if no user-input tool is available; no Claude-specific tool API is required.
+
 # source-command-opsx-archive
 
 Use this skill when the user asks to run the migrated source command `opsx-archive`.
@@ -17,7 +19,7 @@ Archive a completed change in the experimental workflow.
 
 1. **If no change name provided, prompt for selection**
 
-   Run `openspec list --json` to get available changes. Use the **AskUserQuestion tool** to let the user select.
+   Run `openspec list --json` to get available changes. Use the **available user-input mechanism** to let the user select.
 
    Show only active changes (not already archived).
    Include the schema used for each change if available.
@@ -66,7 +68,7 @@ Archive a completed change in the experimental workflow.
    - If changes needed: "Sync now (recommended)", "Archive without syncing"
    - If already synced: "Archive now", "Sync anyway", "Cancel"
 
-   If user chooses sync, use Task tool (subagent_type: "general-purpose", prompt: "Use Skill tool to invoke openspec-sync-specs for change '<name>'. Delta spec analysis: <include the analyzed delta spec summary>"). Proceed to archive regardless of choice.
+   If the user chooses sync, read and apply [openspec-sync-specs](../openspec-sync-specs/SKILL.md) directly for the selected change, using the analyzed delta summary as context. Verify sync succeeded before archiving; if it fails, preserve the change and report the failure. An explicit choice to archive without syncing proceeds directly to step 5.
 
 5. **Perform the archive**
 
@@ -160,5 +162,5 @@ Target archive directory already exists.
 - Don't block archive on warnings - just inform and confirm
 - Preserve .openspec.yaml when moving to archive (it moves with the directory)
 - Show clear summary of what happened
-- If sync is requested, use the Skill tool to invoke `openspec-sync-specs` (agent-driven)
+- If sync is requested, apply `openspec-sync-specs` directly and verify success before archiving
 - If delta specs exist, always run the sync assessment and show the combined summary before prompting

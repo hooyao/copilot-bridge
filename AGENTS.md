@@ -67,8 +67,13 @@ Read it before touching protocol-level code (headers, auth flow, model ids).
   `.agents/skills/`. The mirrors must remain semantically identical after
   changing only self-referential root paths (`.claude/skills/` versus
   `.agents/skills/`); do not mechanically rename protocol facts or model ids.
-- Codex-only generated OpenSpec and `/opsx:*` skills are tracked under
-  `.agents/skills/`. When changing a repo-owned skill, run
+- `.agents/skills/` contains standard Agent Skills packages for Codex and other
+  compatible agents, including generated OpenSpec and migrated `/opsx:*` workflows.
+  Use the host's available tools; Claude-specific tool names are not prerequisites.
+  Claude Code currently discovers project skills under `.claude/skills/`; its
+  native `AGENTS.md` support does not replace that skill location. Keep the Claude
+  mirrors until its skill discovery supports the standard directory.
+  When changing a repo-owned skill, run
   `AgentRepositoryCompatibilityTests` before shipping.
 - `.codex/config.toml` is machine-local and may contain credentials. It is
   ignored deliberately; never stage it or copy its values into tracked files.
@@ -154,8 +159,10 @@ non-trim-friendly package can easily double it (`docs/size-history.md` tracks it
 
 The first `serve` with no token on disk runs the GitHub **device-code flow**: it
 prints a verification URL + user code, blocks until you authorize in the browser,
-then DPAPI-encrypts the token next to the exe (`CurrentUser` scope — Windows owns
-the key). Subsequent starts are silent. `auth login` runs just the handshake;
+then saves the credential next to the exe. `Authentication.EncryptCredentials`
+defaults to true (DPAPI CurrentUser on Windows; derived-key encryption on Linux/macOS).
+Setting it to false saves plaintext JSON. Storage modes are not converted; an
+unreadable existing file requires explicit `auth login`. Subsequent starts are silent. `auth login` runs just the handshake;
 `debug list-models` confirms Copilot is reachable and dumps the available models.
 
 Point Claude Code at the bridge via `.claude/settings.local.json`:
@@ -244,7 +251,7 @@ transformation lives in `Pipeline/` (`Stages/`, `Strategies/`, `Adapters/`,
   request callers obtain only immutable leases through `AuthService`; they never
   inspect persisted records or choose credential versions. Don't pierce the
   abstraction.
-- **Token storage dispatches on the OS at runtime, not at compile time.**
+- **Encrypted token storage dispatches on the OS at runtime, not at compile time.**
   `TokenStore` keeps one public surface and picks `WindowsDpapiTokenProtector`
   (DPAPI) on Windows vs `DerivedKeyTokenProtector` (machine-derived
   AES-256-CBC+HMAC) on Linux/macOS via `OperatingSystem.IsWindows()`. The DPAPI

@@ -3,7 +3,7 @@
 This is the part of shipping a PR that is deceptively easy to get wrong. Everything
 here comes from a real session where each of these was gotten wrong at least once.
 
-## Wait with `/loop`, never a hand-rolled polling loop
+## Wait in the active task and inspect every status result
 
 The instinct is to write a background `while sleep 20; do gh ...; done`. Resist it.
 Reasons it fails in practice:
@@ -16,11 +16,12 @@ Reasons it fails in practice:
 - **A background poller can't act** — it can only notify, and then you still have to
   come back and do the work.
 
-Instead, let the harness re-invoke you between checks. `/loop 3m /ship-pr continue #<N>`
-wakes you every few minutes; each wake runs ONE `pr-status.sh` and either acts or
-returns to waiting. The dynamic-pacing variant (ScheduleWakeup) works too when you
-want to self-pace. Either way there's no sleep loop, no swallowed error, no guessed
-timeout, and each tick can actually DO something.
+Instead, keep checking in the active task. Each check runs ONE `pr-status.sh`,
+inspects its result, and either acts or uses the host's wait mechanism before
+checking again. A bounded foreground wait is sufficient when no wait tool exists.
+No particular scheduling API is required, and a recurring automation must not
+replace monitoring this finite PR. Claude's `/loop` is an optional host-specific
+convenience only when the user requests it. Preserve the review-round bound below.
 
 ## Poll the right signals: unresolved threads plus suppressed body findings
 

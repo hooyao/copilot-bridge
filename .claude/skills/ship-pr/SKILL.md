@@ -94,17 +94,17 @@ with a body), usually within a few minutes.
 This is the part that went wrong repeatedly in the origin session. Read
 `references/review-loop.md` for the full rationale; the rules in brief:
 
-### Run the loop with `/loop`, not a hand-rolled polling script
+### Wait in the active task using the host agent's available tools
 
-The robust way to *wait* for Copilot (and CI) is to let the harness re-invoke you
-between checks instead of sleeping inside a fragile background script. Ask the
-user to drive the wait with **`/loop`** — e.g. `/loop 3m /ship-pr continue #<N>`
-— or, when self-pacing, use the ScheduleWakeup mechanism. Each wake-up runs ONE
-idempotent status check (below) and either acts or waits again. This sidesteps
-every polling bug: no `sleep`-based loops, no timeouts to guess, no re-invoking
-yourself by hand.
+Keep the finite review and CI workflow in the current task. Run one idempotent
+status check (below), handle actionable changes, then use the host's wait tool or
+a bounded foreground wait before the next check. Each check must return control
+to the agent so errors and user input can be handled. Do not replace this workflow
+with a recurring automation or a background shell loop that cannot act on findings.
+Claude's `/loop` may be used if the user explicitly asks for it and that host
+supports it; it is not required by this skill.
 
-**Resuming is state-driven, not memory-driven.** Every `/loop` tick may start with
+**Resuming is state-driven, not memory-driven.** A resumed check may start with
 a fresh context, so never assume you remember where you were — reconstruct it from
 the PR. Run `pr-status.sh` first thing and let its output tell you what to do:
 `PR_STATE=MERGED` → the PR already merged, jump to the release step; `OPEN_COMMENTS>0`
@@ -201,7 +201,7 @@ spin.
 ## Step 5 — Confirm CI + mergeable
 
 Before merging, `pr-status.sh` must show `CI=pass` and a mergeable state. If CI is
-still `pending`, loop until it settles (same `/loop` mechanism). If `CI=fail`,
+still `pending`, continue the same active-task checks until it settles. If `CI=fail`,
 read the failing job, fix, push, and re-enter the review loop — a red CI is never
 merged.
 
@@ -251,7 +251,7 @@ no further confirmation, but a major/minor jump or a non-obvious version does.
 - **Archive OpenSpec before the PR**, not after — so Copilot reviews the archived spec.
 - **Read the synced spec** — `openspec archive` leaves a `TBD` Purpose + can drift scope.
 - **Never sweep unrelated working-tree changes** into the ship commit.
-- **Wait with `/loop` / ScheduleWakeup**, not a `sleep` loop or a guessed timeout.
+- **Wait in the active task with available host tools**; inspect each status result and keep the review-round bound.
 - **Poll the combined OPEN finding count**, via `pr-status.sh`: unresolved threads plus the latest current-head suppressed-review signal — never raw `reviews[]` length or timestamps.
 - **A failed `gh` call ≠ "all clear"** — `STATUS_ERROR=1` means loop again, never merge.
 - **Reply THEN resolve every comment** — so the open-count stays the source of truth.

@@ -80,6 +80,7 @@ internal enum CredentialStagingMode
 {
     LegacyRawMirror,
     PurposeBuiltDirectVersionTwo,
+    PurposeBuiltPlaintextDirectVersionTwo,
     CopilotPluginVersionThree,
     CustomOAuthVersionFour,
     DisposableCustomOAuthVersionFourRecovery,
@@ -317,6 +318,14 @@ internal static class ServeProcess
                 inv.LiveOverlayFailureCooldownSeconds,
                 inv.UseCustomOAuthApp,
                 inv.PlaintextCollaboration);
+
+            if (inv.CredentialStagingMode == CredentialStagingMode.PurposeBuiltPlaintextDirectVersionTwo)
+            {
+                var configPath = Path.Combine(scratchDir, "appsettings.json");
+                var config = JsonNode.Parse(File.ReadAllText(configPath))!.AsObject();
+                config["Authentication"]!.AsObject()["EncryptCredentials"] = false;
+                File.WriteAllText(configPath, config.ToJsonString());
+            }
 
             var scratchExe = Path.Combine(scratchDir, "copilot-bridge.exe");
             var port = GetFreeLoopbackPort();
@@ -762,6 +771,11 @@ internal static class ServeProcess
                         overwrite: false);
                 }
                 return;
+            case CredentialStagingMode.PurposeBuiltPlaintextDirectVersionTwo:
+                var encryptedPath = Path.Combine(sourceRoot, "github_credentials.dat");
+                ValidatePurposeBuiltDirectCredential(encryptedPath);
+                WritePlaintextDirectCredential(encryptedPath, scratchDir);
+                return;
             case CredentialStagingMode.CopilotPluginVersionThree:
                 var pluginPath = Path.Combine(sourceRoot, "github_credentials.dat");
                 ValidateCopilotPluginCredential(pluginPath);
@@ -803,6 +817,25 @@ internal static class ServeProcess
                 $"Credential source directory has no required {fileName}.",
                 source);
         File.Copy(source, Path.Combine(scratchDir, fileName), overwrite: false);
+    }
+
+    private static void WritePlaintextDirectCredential(string encryptedPath, string scratchDir)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Direct fixture staging requires Windows DPAPI.");
+        // Only the previously validated, non-refreshable test credential is decoded.
+        // No installed credential is rewritten or copied with a rotating token pair.
+        var plaintext = ProtectedData.Unprotect(File.ReadAllBytes(encryptedPath),
+            "copilot-bridge.github_token.v1"u8.ToArray(), DataProtectionScope.CurrentUser);
+        try
+        {
+            var record = JsonSerializer.Deserialize(plaintext, JsonContext.Default.CredentialFileRecord)!;
+            new CredentialStore(scratchDir, protector: null).Save(record);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
     }
 
     private static void ValidatePurposeBuiltDirectCredential(string path)

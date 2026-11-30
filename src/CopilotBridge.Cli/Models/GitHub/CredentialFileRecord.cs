@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace CopilotBridge.Cli.Models.GitHub;
 
 /// <summary>
-/// Decrypted payload of the single authoritative github_credentials.dat file.
+/// Decoded payload of the single authoritative github_credentials.dat file.
 /// Version selects the complete credential protocol; callers never infer it from
 /// the filename or token bytes.
 /// </summary>

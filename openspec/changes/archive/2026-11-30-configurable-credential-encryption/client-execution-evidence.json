@@ -1,0 +1,121 @@
+{
+  "caseId": "codex-plaintext-credential",
+  "client": "Codex app-server",
+  "clientVersion": "0.153.4",
+  "clientBinarySha256": "444a3f0008050605cae73cd9b7a2dcac61294062dfaab56dd20430fd6498518b",
+  "codeModeHostSha256": "deaebc21f354f151fcebeac46e12c6e8c4ef75ee448e25e3577502074e04b8d9",
+  "model": "gpt-5.6-sol",
+  "resolvedModel": "gpt-6-astra",
+  "scenario": "Gpt56ToAstra",
+  "clientExitCode": 0,
+  "durationSeconds": 25.3454684,
+  "dispatchThreadId": "01a22ac5-63f3-7353-985b-b8add328b28d",
+  "dispatchWindow": {
+    "sinceUnix": 1796013904,
+    "untilUnix": 1796013935,
+    "rowCount": 236,
+    "routerDispatchFatals": [],
+    "errorRows": [],
+    "retryRows": []
+  },
+  "toolRoundTrips": [
+    {
+      "callId": "call_TFJ3Kn29P2Hb6lAljysA5PNl",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": []
+    },
+    {
+      "callId": "call_rhfPSqgT1fReBZvhhzIFFR1T",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": []
+    },
+    {
+      "callId": "call_qQjCNa0W0Uh27LsEO3ofzA5u",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": [
+        {
+          "exitCode": 0,
+          "output": ""
+        }
+      ]
+    },
+    {
+      "callId": "call_2VJVK1Qj2KIFkI8K064Qqmj4",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": []
+    },
+    {
+      "callId": "call_EUByko4pcWWBt4vwKej40VHE",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": [
+        {
+          "exitCode": 0,
+          "output": ""
+        }
+      ]
+    },
+    {
+      "callId": "call_cufFXJ4u8m7CzbV9SGOFj32F",
+      "tool": "exec",
+      "callType": "custom_tool_call",
+      "matchingOutputType": "custom_tool_call_output",
+      "commandResults": [
+        {
+          "exitCode": 0,
+          "output": "{\r\n  \"sum_of_squares\": 204,\r\n  \"sum\": 26\r\n}\r\nplaintext-credential-canary-62741\r\n"
+        }
+      ]
+    }
+  ],
+  "acceptance": {
+    "matchingCalls": 6,
+    "expectedSum": 26,
+    "expectedSumOfSquares": 204,
+    "confirmationCanary": "plaintext-credential-canary-62741",
+    "verdict": "PASS"
+  },
+  "configurationContext": {
+    "credentialEncryption": false,
+    "credentialVersion": 2,
+    "credentialKind": "purpose-built non-refreshable GitHub CLI OAuth fixture",
+    "installedCredentialsChanged": false
+  },
+  "evidenceHandling": "Derived from the exact local manifest, client-owned SQLite window, and matching wire tool outputs. Credential bytes, absolute local paths, full system prompts, and request headers are excluded.",
+  "nativeAotCI": {
+    "url": "https://github.com/hooyao/copilot-bridge/actions/runs/46353677407",
+    "conclusion": "success",
+    "targets": [
+      "win-x64",
+      "win-arm64",
+      "linux-x64",
+      "osx-arm64"
+    ],
+    "testedCommit": "d1b1bc9426bd4fb7c459131c73b2446ffbce9f8f",
+    "scope": "Completed original feature run; the offline-provider follow-up must pass current PR checks before merge."
+  },
+  "testedAuthServiceSourceSha256": "180e9563d4abcfe1c338254ca39c00323b589565fe6d6244fb213391f262d82c",
+  "offlineInvalidProviderRegression": {
+    "encrypted": {
+      "statusExit": 0,
+      "logoutExit": 0,
+      "loginExit": 1
+    },
+    "plaintext": {
+      "statusExit": 0,
+      "logoutExit": 0,
+      "loginExit": 1
+    },
+    "serverStartupRejectedInvalidProvider": true,
+    "unitTestCount": 2033
+  }
+}

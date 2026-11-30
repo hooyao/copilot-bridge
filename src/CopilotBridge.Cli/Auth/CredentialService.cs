@@ -236,11 +236,11 @@ internal sealed class CredentialService : IDisposable
 
     private CredentialFileRecord LoadOrThrow() =>
         _store.LoadOrMigrate() ?? throw new GitHubReauthenticationRequiredException(
-            "no decryptable credential is stored");
+            "no readable credential is stored");
 
     private CredentialFileRecord LoadCurrentOrThrow() =>
         _store.TryLoad() ?? throw new GitHubReauthenticationRequiredException(
-            "no decryptable credential is stored");
+            "no readable credential is stored");
 
     private async ValueTask<CredentialLease> LoginCoreAsync(CancellationToken ct)
     {

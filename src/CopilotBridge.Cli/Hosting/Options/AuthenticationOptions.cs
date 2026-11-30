@@ -5,12 +5,14 @@ using Microsoft.Extensions.Options;
 namespace CopilotBridge.Cli.Hosting.Options;
 
 /// <summary>
-/// Selects the provider for the next interactive GitHub OAuth login. Existing
-/// encrypted credentials remain bound to their recorded provider and version.
+/// Selects credential storage encryption and the provider for the next interactive
+/// GitHub OAuth login. Credentials remain bound to their recorded provider and version.
 /// </summary>
 internal sealed class AuthenticationOptions
 {
     public const string SectionName = "Authentication";
+
+    public bool EncryptCredentials { get; set; } = true;
 
     public bool UseCustomAppId { get; set; }
 

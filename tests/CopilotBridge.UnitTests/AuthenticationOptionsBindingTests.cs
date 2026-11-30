@@ -1,4 +1,5 @@
 using CopilotBridge.Cli.Auth;
+using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Hosting;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models.GitHub;
@@ -28,6 +29,8 @@ public sealed class AuthenticationOptionsBindingTests
 
         var options = AuthenticationOptions.FromConfiguration(configuration);
 
+        Assert.True(options.EncryptCredentials);
+        Assert.True(bool.Parse(configuration["Authentication:EncryptCredentials"]!));
         Assert.False(options.UseCustomAppId);
         Assert.Equal(RequestedDefaultCustomAppId, options.CustomAppId);
         var provider = options.ResolveLoginProvider();
@@ -122,6 +125,49 @@ public sealed class AuthenticationOptionsBindingTests
         Assert.Equal(commandProvider, serverProvider);
         Assert.Equal("Ov23_SHARED_SELECTION", serverProvider.ClientId);
         Assert.True(serverProvider.IsDirect);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public void Server_and_standalone_auth_share_encryption_selection_with_safe_default(
+        string? configuredValue, bool expected)
+    {
+        var configuration = configuredValue is null
+            ? Config()
+            : Config(("Authentication:EncryptCredentials", configuredValue));
+        var commandOptions = AuthCommand.LoadAuthenticationOptions(configuration);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddBridgeServer(configuration);
+        using var serviceProvider = services.BuildServiceProvider();
+        var serverOptions = serviceProvider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+
+        Assert.Equal(expected, commandOptions.EncryptCredentials);
+        Assert.Equal(expected, serverOptions.EncryptCredentials);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void Standalone_offline_auth_construction_does_not_require_a_valid_next_login_provider(
+        string encryptCredentials)
+    {
+        // Contract: status/logout must reach CredentialService even when the
+        // next interactive login's custom App is invalid. Construction cannot
+        // block those operations with provider validation.
+        var configuration = Config(
+            ("Authentication:EncryptCredentials", encryptCredentials),
+            ("Authentication:UseCustomAppId", "true"),
+            ("Authentication:CustomAppId", ""));
+        using var http = new HttpClient();
+        using var auth = new AuthService(new SingleClientHttpClientFactory(http),
+            onDeviceCodeIssued: null, configuration);
+
+        Assert.False(string.IsNullOrWhiteSpace(auth.TokenLocation));
+        // Explicit login still rejects the same invalid provider.
+        Assert.Throws<InvalidOperationException>(() => AuthCommand.LoadLoginProvider(configuration));
     }
 
     private static IConfiguration Config(params (string Key, string? Value)[] values) =>
