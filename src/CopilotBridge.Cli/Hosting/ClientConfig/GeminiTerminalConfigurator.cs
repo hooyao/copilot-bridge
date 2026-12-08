@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
@@ -156,20 +157,24 @@ internal sealed class GeminiTerminalConfigurator(string clientId) : IClientConfi
             {{header}}
             $previousGeminiUrl = $env:GOOGLE_GEMINI_BASE_URL
             $previousGeminiKey = $env:GEMINI_API_KEY
+            $previousGeminiVersion = $env:GOOGLE_GENAI_API_VERSION
             try {
                 $env:GOOGLE_GEMINI_BASE_URL = '{{connection.GeminiBaseUrl}}'
                 $env:GEMINI_API_KEY = 'copilot-bridge-local'
+                $env:GOOGLE_GENAI_API_VERSION = '{{GeminiNeon.NativeApiVersion}}'
                 & {{call}} @args
                 $clientExit = $LASTEXITCODE
             } finally {
                 $env:GOOGLE_GEMINI_BASE_URL = $previousGeminiUrl
                 $env:GEMINI_API_KEY = $previousGeminiKey
+                $env:GOOGLE_GENAI_API_VERSION = $previousGeminiVersion
             }
             exit $clientExit
             """ : $$"""
             {{header}}
             export GOOGLE_GEMINI_BASE_URL='{{connection.GeminiBaseUrl}}'
             export GEMINI_API_KEY='copilot-bridge-local'
+            export GOOGLE_GENAI_API_VERSION='{{GeminiNeon.NativeApiVersion}}'
             exec {{call}} "$@"
             """;
         // Raw string literals retain the source checkout's line endings.

@@ -11,6 +11,7 @@ namespace CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
 internal sealed class ChatToolCatalog
 {
     private readonly Dictionary<string, ChatTool> _byAlias = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ChatTool> _historyByAlias = new(StringComparer.Ordinal);
     public JsonArray Definitions { get; } = new();
 
     public static ChatToolCatalog Build(MessagesRequest request, JsonElement openAi, bool codex)
@@ -45,16 +46,17 @@ internal sealed class ChatToolCatalog
     public ChatTool ResolveAlias(string alias) => _byAlias.TryGetValue(alias, out var tool)
         ? tool : throw new Copilot.UpstreamResponseFailedException("unknown_neon_tool");
 
-    public ChatTool ResolveHistory(ToolUseBlockParam call)
+    public void ValidateHistory(ChatTool tool)
     {
-        var extensions = ReadOpenAi(call.ProviderExtensions);
-        var form = new ChatTool(call.Name, ReadString(extensions, "namespace"),
-            Get(extensions, "grammar_text_arguments").ValueKind == JsonValueKind.True);
-        var alias = form.Alias;
-        if (_byAlias.TryGetValue(alias, out var current))
-            return current;
-        // Older tools can remain in history after the user disables them.
-        return form;
+        if (_byAlias.TryGetValue(tool.Alias, out var prior) || _historyByAlias.TryGetValue(tool.Alias, out prior))
+        {
+            if (prior != tool)
+                throw new ChatRequestException($"Neon tool history maps distinct tools to '{tool.Alias}'.");
+            return;
+        }
+
+        // Disabled tools can remain in history. Only advertised tools can be dispatched.
+        _historyByAlias.Add(tool.Alias, tool);
     }
 
     private void AddResponsesTools(JsonElement tools, string? toolNamespace)

@@ -301,7 +301,9 @@ internal static class ChatRequestBuilder
 
         public void AppendCall(ToolUseBlockParam call)
         {
-            var tool = catalog.ResolveHistory(call);
+            var extensions = ChatToolCatalog.ReadOpenAi(call.ProviderExtensions);
+            var tool = new ChatTool(call.Name, ChatToolCatalog.ReadString(extensions, "namespace"),
+                ChatToolCatalog.Get(extensions, "grammar_text_arguments").ValueKind == JsonValueKind.True);
             var arguments = tool.Grammar
                 ? GrammarArgument(call.Input.ValueKind == JsonValueKind.String
                     ? call.Input.GetString() : call.Input.GetRawText())
@@ -311,6 +313,7 @@ internal static class ChatRequestBuilder
 
         public void AppendCall(ChatTool tool, string id, string arguments)
         {
+            catalog.ValidateHistory(tool);
             if (!_unmatchedCalls.Add(id))
                 throw new ChatRequestException("Neon conversation contains a duplicate tool call ID.");
             var item = StartOrContinue("assistant");

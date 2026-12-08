@@ -65,6 +65,9 @@ public sealed class GeminiNeonBehaviorTests(ITestOutputHelper output)
             RedirectStandardError = true,
         };
         start.Environment[configHomeKey] = settings.Path;
+        // The generated launcher must select the bridge's API version even
+        // when the parent process has configured a different Google API.
+        start.Environment["GOOGLE_GENAI_API_VERSION"] = "v1";
         var launcherDir = gemini ? Path.Combine(settings.Path, ".gemini") : settings.Path;
         AddArguments(start, "-NoProfile", "-File", Path.Combine(launcherDir, "copilot-bridge.ps1"));
         if (gemini)

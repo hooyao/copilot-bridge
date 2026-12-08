@@ -33,13 +33,26 @@ users select the exact ID explicitly.
 | Antigravity CLI generated config | `antigravity-neon-multiple-tools-20261208-100520-640.json` |
 | Pi on the Windows Native AOT build | `pi-neon-multiple-tools-20261208-101833-016.json` |
 | Codex native GPT regression | `codex-native-shared-pipeline-20261208-101759-944.json` |
+| Gemini CLI launched with inherited API version `v1` | `gemini-cli-neon-multiple-tools-20261208-150632-545.json` |
+| Antigravity CLI launched with inherited API version `v1` | `antigravity-neon-multiple-tools-20261208-150707-547.json` |
+| Codex app-server after historical alias validation | `codex-app-server-neon-namespaced-tools-20261208-150738-934.json` |
 
 ## Build and regression evidence
 
-- The non-integration suite passed 2,104 tests. Deliberately breaking exact
+- The non-integration suite passed 2,108 tests. Deliberately breaking exact
   Neon routing, tool/text ordering, Gemini signature replay, configuration
   provider selection, and the Pi model guard produced the expected contract
   failures. The tests passed again with the production behavior restored.
+- A real Gemini CLI run returned 404 with the original launcher and an inherited
+  `GOOGLE_GENAI_API_VERSION=v1`. Both updated launchers used the `v1beta`
+  endpoint, completed three native file operations, and wrote `81` and
+  `16031`. Each upstream request named `gemini-4-neon`.
+- Four historical tool collision cases failed against the original Chat builder
+  and passed after the alias validation change. They cover function and custom
+  calls colliding with advertised tools or with other historical calls. Codex
+  app-server still executed and replayed `collaboration.list_agents` and two
+  `functions.exec` calls. Its SQLite window contained 146 rows with zero router
+  fatals.
 - Seven live contract and Codex application-server scenarios passed. Native
   Codex to GPT-6.2 Sol completed the same local tool chain using Copilot
   Responses. Its selected SQLite window contained 139 rows with zero

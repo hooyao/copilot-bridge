@@ -20,7 +20,7 @@ namespace CopilotBridge.Cli.Endpoints.Gemini;
 
 internal static class GeminiModelsEndpoint
 {
-    private const string ModelsPath = "/gemini/v1beta/models";
+    private const string ModelsPath = "/gemini/" + GeminiNeon.NativeApiVersion + "/models";
     private const string CountPath = "/v1/messages/count_tokens";
     private const string InteractionsPath = "/interactions";
     private static readonly IReadOnlyDictionary<string, string> NoHeaders =

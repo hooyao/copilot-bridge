@@ -511,6 +511,59 @@ public sealed class NeonProtocolTests
         Assert.Equal(7, usage["reasoning_output_tokens"]!.GetValue<long>());
     }
 
+    [Theory]
+    [InlineData("function", true)]
+    [InlineData("function", false)]
+    [InlineData("custom", true)]
+    [InlineData("custom", false)]
+    public async Task Codex_rejects_ambiguous_tool_history(string kind, bool collisionWithActiveTool)
+    {
+        var input = new JsonArray();
+        var request = new JsonObject { ["model"] = "gemini-4-neon", ["input"] = input };
+        if (collisionWithActiveTool)
+        {
+            request["tools"] = new JsonArray(Object("""
+                {"type":"function","name":"old__read","parameters":{"type":"object"}}
+                """));
+        }
+        else
+        {
+            input.Add(Object("""
+                {"type":"function_call","call_id":"first","name":"old__read","arguments":"{}"}
+                """));
+            input.Add(Object("""
+                {"type":"function_call_output","call_id":"first","output":"first result"}
+                """));
+        }
+
+        if (kind == "function")
+        {
+            input.Add(Object("""
+                {"type":"function_call","call_id":"second","namespace":"old","name":"read","arguments":"{}"}
+                """));
+            input.Add(Object("""
+                {"type":"function_call_output","call_id":"second","output":"second result"}
+                """));
+        }
+        else
+        {
+            input.Add(Object("""
+                {"type":"custom_tool_call","call_id":"second","namespace":"old","name":"read","input":"read a file"}
+                """));
+            input.Add(Object("""
+                {"type":"custom_tool_call_output","call_id":"second","output":"second result"}
+                """));
+        }
+
+        var ir = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request.Deserialize(JsonContext.Default.ResponsesRequest)!,
+                new Dictionary<string, string>(), CancellationToken.None);
+
+        var failure = Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(ir, codex: true));
+        Assert.Contains("tool history", failure.Message);
+        Assert.Contains("old__read", failure.Message);
+    }
+
     [Fact]
     public async Task Buffered_Chat_content_and_usage_reach_both_client_edges()
     {

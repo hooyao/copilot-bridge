@@ -52,6 +52,11 @@ The bridge SHALL accept exact-ID Neon requests through `/codex/responses` and em
 - **THEN** Codex receives the original namespace and function name for the function and a custom-tool call with raw input for the grammar tool
 - **AND** the matching result for each is usable on the next model turn
 
+#### Scenario: A historical call shares its Chat name with a different tool
+
+- **WHEN** a historical function or custom tool call maps to the same upstream name as a different advertised or historical tool
+- **THEN** the bridge returns a descriptive Responses-format 400 before inference
+
 #### Scenario: Codex picker support is reported
 
 - **WHEN** Neon is published as an available Codex picker entry
@@ -73,6 +78,11 @@ The bridge SHALL serve the supported Gemini CLI's native Gemini Developer API th
 - **WHEN** the CLI is configured with the bridge gateway and selects `gemini-4-neon`
 - **THEN** the selection and requests use the Gemini Developer API and each inference request reaching Copilot names the exact ID
 - **AND** streaming results arrive as Gemini SSE candidates consumed by the CLI
+
+#### Scenario: The generated launcher inherits another Gemini API version
+
+- **WHEN** the process launching Gemini CLI or Antigravity CLI has a conflicting Google API version
+- **THEN** the generated launcher selects the bridge's supported `v1beta` version for the client session
 
 #### Scenario: The CLI sends a native function response
 

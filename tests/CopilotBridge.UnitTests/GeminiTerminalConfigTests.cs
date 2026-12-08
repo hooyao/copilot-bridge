@@ -34,6 +34,9 @@ public sealed class GeminiTerminalConfigTests
             Assert.Equal(0, apply.Exit);
             var launcherContent = await File.ReadAllTextAsync(launcher);
             Assert.DoesNotContain('\r', launcherContent);
+            Assert.Contains(OperatingSystem.IsWindows()
+                ? "$env:GOOGLE_GENAI_API_VERSION = 'v1beta'"
+                : "export GOOGLE_GENAI_API_VERSION='v1beta'", launcherContent);
             var settingsContent = await File.ReadAllTextAsync(settings);
             if (client == "gemini-cli")
             {

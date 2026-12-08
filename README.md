@@ -348,12 +348,12 @@ config directory:
 pwsh -File "$env:USERPROFILE/.gemini/copilot-bridge.ps1" --model gemini-4-neon
 ```
 
-The launcher supplies the local Gemini API endpoint and placeholder key for
-the client process. `config gemini-cli` selects Gemini API key authentication
-in Gemini CLI's user settings. The Antigravity launcher selects the Gemini
-provider via the CLI's session settings. Use `--port` to override the bridge's
-configured port and `--dry-run` to preview the edits. `config status` shows
-connection drift. Google exposes the custom endpoint in Antigravity CLI
+The launcher supplies the local Gemini API endpoint, `v1beta` API version,
+and placeholder key for the client process. `config gemini-cli` selects
+Gemini API key authentication in Gemini CLI's user settings. The Antigravity
+launcher selects the Gemini provider via the CLI's session settings. Use
+`--port` to override the configured port and `--dry-run` to preview the edits.
+`config status` shows connection drift. Google exposes the custom endpoint in Antigravity CLI
 (`agy`). [Antigravity model configuration](https://antigravity.google/docs/models/)
 
 For Claude Code and Codex, use their standard bridge configurations and
