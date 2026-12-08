@@ -53,3 +53,4 @@
 - [x] Close native Gemini responses at the terminal event, preserve translated Chat keepalives while buffering tool arguments, and normalize malformed Chat frames to bounded stream failures.
 - [x] Reject unsupported Gemini and Chat constraints before inference. Forward the parallel-tool flag and reject an upstream violation before emitting tools. Live Chat probes demonstrated why accepting the fields alone is insufficient.
 - [x] Discard summary-only and ID-only Responses reasoning when a conversation moves to Neon. An actual Codex app-server turn replayed both items, completed its tools, and confirmed the items were absent from the upstream request.
+- [x] Reject cached content and other unsupported explicit native Gemini request options before inference or token counting. Tests cover direct generation and count requests plus wrapped count requests.

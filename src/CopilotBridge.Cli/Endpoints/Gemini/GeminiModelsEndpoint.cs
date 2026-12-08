@@ -132,8 +132,13 @@ internal static class GeminiModelsEndpoint
                 audit.RecordInbound(seq, traceId, "POST", context.Request.Path.Value ?? "", NoHeaders, inbound.Memory);
                 var input = JsonNode.Parse(inbound.Memory.Span) as JsonObject
                     ?? throw new GeminiRequestException("Expected a JSON request object.");
-                var contents = count && input["generateContentRequest"] is JsonObject nested ? nested : input;
-                var interaction = GeminiInteractionRequest.Build(contents, streaming);
+                if (count && input["generateContentRequest"] is { } nested)
+                {
+                    if (input.Any(field => field.Key != "generateContentRequest" && field.Value is not null))
+                        throw new GeminiRequestException("generateContentRequest must be the only input to countTokens.");
+                    input = nested.AsObject();
+                }
+                var interaction = GeminiInteractionRequest.Build(input, streaming);
                 outbound = JsonSerializer.SerializeToUtf8Bytes(
                     count ? GeminiTokenCount.Build(interaction) : interaction, JsonContext.Default.JsonObject);
             }

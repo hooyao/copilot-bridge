@@ -123,7 +123,7 @@ Translated routes SHALL preserve supported text, call/result correlation, output
 
 #### Scenario: A request includes an unsupported output or function-calling constraint
 
-- **WHEN** the Claude Code or Codex translation requires structured output, or the native Gemini request sets an unsupported generation constraint or function restriction
+- **WHEN** the Claude Code or Codex translation requires structured output, or a native Gemini generation or count request specifies an unsupported cached resource, generation constraint, or function restriction
 - **THEN** the bridge returns a client-format 400 before contacting the model
 
 #### Scenario: The client disables parallel tool use

@@ -29,6 +29,7 @@ public sealed class NeonProtocolTests
     [InlineData("generationConfig", """{"responseSchema":{"type":"object"}}""")]
     [InlineData("generationConfig", """{"responseJsonSchema":{"type":"object"}}""")]
     [InlineData("generationConfig", """{"thinkingConfig":{"thinkingBudget":32}}""")]
+    [InlineData("safetySettings", """[{"category":"HARM_CATEGORY_HARASSMENT","threshold":"BLOCK_ONLY_HIGH"}]""")]
     public void Explicit_unsupported_Gemini_constraints_are_rejected(string property, string value)
     {
         var request = Object("""{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}]}""");
@@ -40,7 +41,8 @@ public sealed class NeonProtocolTests
     public void Gemini_accepts_neutral_tool_and_generation_defaults()
     {
         var request = Object("""
-            {"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],
+            {"model":"models/gemini-4-neon","contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],
+             "safetySettings":[],
              "toolConfig":{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":[]}},
              "generationConfig":{"stopSequences":[],"responseMimeType":"text/plain","candidateCount":1}}
             """);

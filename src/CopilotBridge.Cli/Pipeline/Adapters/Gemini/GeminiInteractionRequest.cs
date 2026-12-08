@@ -6,8 +6,27 @@ namespace CopilotBridge.Cli.Pipeline.Adapters.Gemini;
 /// <summary>Translates native GenerateContent history to stateless Copilot Interaction steps.</summary>
 internal static class GeminiInteractionRequest
 {
+    private const string QualifiedModelId = "models/" + GeminiNeon.ModelId;
+
     public static JsonObject Build(JsonObject request, bool stream)
     {
+        foreach (var (name, value) in request)
+        {
+            if (value is null) continue;
+            switch (name)
+            {
+                case "contents":
+                case "systemInstruction":
+                case "tools":
+                case "toolConfig":
+                case "generationConfig":
+                case "safetySettings" when value is JsonArray { Count: 0 }:
+                case "model" when value.GetValue<string>() is GeminiNeon.ModelId or QualifiedModelId:
+                    break;
+                default:
+                    throw new GeminiRequestException($"Neon does not support the Gemini request field '{name}' with the requested value.");
+            }
+        }
         if (request["toolConfig"] is { } toolConfig)
             ValidateToolConfig(toolConfig.AsObject());
         var turns = request["contents"]?.AsArray()
@@ -28,12 +47,12 @@ internal static class GeminiInteractionRequest
             ["stream"] = stream,
             ["input"] = input,
         };
-        if (request["systemInstruction"] is JsonObject system)
+        if (request["systemInstruction"] is { } system)
         {
-            var texts = Parts(system).Select(part => StringValue(part?["text"], "systemInstruction text"));
+            var texts = Parts(system.AsObject()).Select(part => StringValue(part?["text"], "systemInstruction text"));
             result["system_instruction"] = string.Join("\n", texts);
         }
-        if (request["tools"] is JsonArray tools && tools.Count > 0)
+        if (request["tools"] is { } toolDeclarations && toolDeclarations.AsArray() is { Count: > 0 } tools)
             result["tools"] = BuildTools(tools);
         if (request["generationConfig"] is { } generation)
         {

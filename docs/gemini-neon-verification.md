@@ -36,7 +36,7 @@ users select the exact ID explicitly.
 
 ## Build and regression evidence
 
-- The non-integration suite passed 2,070 tests. Deliberately breaking exact
+- The non-integration suite passed 2,075 tests. Deliberately breaking exact
   Neon routing, tool/text ordering, Gemini signature replay, configuration
   provider selection, and the Pi model guard produced the expected contract
   failures. The tests passed again with the production behavior restored.
@@ -97,7 +97,8 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   stock `topK: 64` value and rejects explicit alternatives.
 - Native Gemini supports automatic function calling and plain-text generation.
   Explicit unsupported function restrictions, generation controls, and output
-  schemas receive a client-format 400.
+  schemas receive a client-format 400. Generation and token counting reject
+  cached-content resource references and custom safety settings.
 - Native Gemini model discovery comes from the active Copilot account. Its
   `countTokens` method counts the supported prompt projected into Copilot's
   Anthropic counting input. Token usage emitted by generation is authoritative

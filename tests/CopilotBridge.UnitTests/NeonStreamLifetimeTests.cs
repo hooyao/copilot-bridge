@@ -105,6 +105,24 @@ public sealed class NeonStreamLifetimeTests
             Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
     }
 
+    [Theory]
+    [InlineData("generateContent", """{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],"cachedContent":"cachedContents/context"}""")]
+    [InlineData("countTokens", """{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],"cachedContent":"cachedContents/context"}""")]
+    [InlineData("countTokens", """{"generateContentRequest":{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],"cachedContent":"cachedContents/context"}}""")]
+    [InlineData("countTokens", """{"generateContentRequest":{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}]},"cachedContent":"cachedContents/context"}""")]
+    public async Task Gemini_rejects_cached_content_in_generation_and_count_requests(string method, string body)
+    {
+        var context = GeminiContext();
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+
+        await GeminiModelsEndpoint.ExecuteAsync(context, $"gemini-4-neon:{method}",
+            null!, null!, Audit(), Timeouts(), NullLogger<GeminiModelsEndpointTag>.Instance);
+
+        Assert.Equal(400, context.Response.StatusCode);
+        Assert.Contains("\"status\":\"INVALID_ARGUMENT\"",
+            Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
+    }
+
     [Fact]
     public async Task Malformed_Interactions_stream_returns_a_Google_error_before_any_candidate()
     {
