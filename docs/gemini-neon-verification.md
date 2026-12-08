@@ -5,6 +5,10 @@ on December 8, 2026. The tests staged an independent credential from the
 authenticated GitHub CLI and used disposable client homes, work directories,
 and loopback ports.
 
+The [client execution evidence](gemini-neon-client-evidence.md) records
+selected tool events, matching IDs, terminal states, and the Codex dispatch
+log verdict for the December 8 rerun.
+
 ## Real client executions
 
 | Client | Version | Wire path | Client evidence |
@@ -36,6 +40,10 @@ users select the exact ID explicitly.
 | Gemini CLI launched with inherited API version `v1` | `gemini-cli-neon-multiple-tools-20261208-150632-545.json` |
 | Antigravity CLI launched with inherited API version `v1` | `antigravity-neon-multiple-tools-20261208-150707-547.json` |
 | Codex app-server after historical alias validation | `codex-app-server-neon-namespaced-tools-20261208-150738-934.json` |
+| Codex CLI after historical alias validation | `codex-cli-neon-multiple-tools-20261208-150916-003.json` |
+| Codex native GPT rerun | `codex-native-shared-pipeline-20261208-150816-597.json` |
+| Claude Code after historical alias validation | `claude-neon-multiple-tools-20261208-150944-048.json` |
+| Pi rerun on the same implementation | `pi-neon-multiple-tools-20261208-151709-280.json` |
 
 ## Build and regression evidence
 
@@ -73,7 +81,19 @@ users select the exact ID explicitly.
   of upstream silence. The trace recorded 15 injected keepalives. Its manifest
   is `cc-native-keepalive-survives-silence-20261208-102207-140.json`.
 
-To rerun the live baseline with a reviewed disposable Copilot Plugin login,
+To rerun the five-client matrix on Windows, point `CODEX_EXE` and `CLAUDE_EXE`
+to the reviewed binaries, and set `COPILOT_BRIDGE_TEST_CODEX_VERSION` to the
+pinned Codex version above. Set `COPILOT_BRIDGE_TEST_GEMINI_ENTRY` to the
+reviewed Gemini CLI JavaScript entry point, `COPILOT_BRIDGE_TEST_AGY_EXE` to
+Antigravity CLI, and `COPILOT_BRIDGE_TEST_PI_EXE` to Pi. Authenticate the
+GitHub CLI with an account that can access Neon. This run includes the native
+Codex GPT baseline.
+
+```powershell
+dotnet test tests/CopilotBridge.Playground --filter '(FullyQualifiedName~GeminiNeonBehaviorTests|FullyQualifiedName~NeonTranslatedClientBehaviorTests|FullyQualifiedName~PiNeonBehaviorTests)&DisplayName!~claude-opus-5-5'
+```
+
+To rerun the native Claude baseline with a reviewed disposable Copilot Plugin login,
 set `COPILOT_BRIDGE_TEST_PLUGIN_CREDENTIAL_SOURCE_DIRECTORY` to its directory.
 For a purpose-built GitHub CLI OAuth test credential, the runner accepts
 `COPILOT_BRIDGE_TEST_DIRECT_CREDENTIAL_SOURCE_DIRECTORY`.
