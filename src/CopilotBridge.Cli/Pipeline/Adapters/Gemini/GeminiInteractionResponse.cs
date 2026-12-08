@@ -7,7 +7,7 @@ using CopilotBridge.Cli.Pipeline.Routing;
 namespace CopilotBridge.Cli.Pipeline.Adapters.Gemini;
 
 /// <summary>Shapes Copilot Interaction steps into Gemini Developer API candidates.</summary>
-internal sealed class GeminiInteractionResponse
+internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
 {
     private readonly Dictionary<int, Step> _steps = new();
     private string? _signature;
@@ -16,9 +16,9 @@ internal sealed class GeminiInteractionResponse
 
     public bool Completed { get; private set; }
 
-    public static JsonObject TranslateBuffered(JsonObject interaction)
+    public static JsonObject TranslateBuffered(JsonObject interaction, bool includeThoughts = false)
     {
-        var response = new GeminiInteractionResponse { _id = ReadString(interaction, "id") };
+        var response = new GeminiInteractionResponse(includeThoughts) { _id = ReadString(interaction, "id") };
         var parts = new JsonArray();
         foreach (var node in interaction["steps"]?.AsArray() ?? throw InvalidResponse())
         {
@@ -27,6 +27,9 @@ internal sealed class GeminiInteractionResponse
             {
                 case "thought":
                     response._signature = ReadString(step, "signature");
+                    if (includeThoughts && step["summary"] is JsonArray summary)
+                        foreach (var part in summary)
+                            parts.Add((JsonNode)ThoughtPart(part));
                     break;
                 case "model_output":
                     foreach (var item in step["content"]?.AsArray() ?? throw InvalidResponse())
@@ -98,7 +101,7 @@ internal sealed class GeminiInteractionResponse
                 _signature = RequireString(delta, "signature");
                 break;
             case ("thought", "thought_summary"):
-                break;
+                return includeThoughts ? Frame(new JsonArray(ThoughtPart(delta["content"]))) : null;
             case ("function_call", "arguments_delta"):
                 step.Arguments.Append(RequireString(delta, "arguments"));
                 break;
@@ -161,6 +164,12 @@ internal sealed class GeminiInteractionResponse
     }
 
     private static JsonObject TextPart(string text) => new() { ["text"] = text };
+
+    private static JsonObject ThoughtPart(JsonNode? summary)
+    {
+        if (summary is not JsonObject part || ReadString(part, "type") != "text") throw InvalidResponse();
+        return new JsonObject { ["text"] = RequireString(part, "text"), ["thought"] = true };
+    }
 
     private static void CopyUsage(JsonObject source, JsonObject target, string key, string targetKey)
     {

@@ -36,7 +36,7 @@ users select the exact ID explicitly.
 
 ## Build and regression evidence
 
-- The non-integration suite passed 2,075 tests. Deliberately breaking exact
+- The non-integration suite passed 2,088 tests. Deliberately breaking exact
   Neon routing, tool/text ordering, Gemini signature replay, configuration
   provider selection, and the Pi model guard produced the expected contract
   failures. The tests passed again with the production behavior restored.
@@ -76,6 +76,13 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   Codex expose supported text and local-tool semantics on this route. The
   captured tool replays succeeded without sending Chat reasoning state across
   these translated edges. Pi carries the native Chat reasoning state verbatim.
+- Translated Chat requests carry complete text and tool history. Neon rejects
+  Responses conversation references, server-side persistence, and background
+  execution. The tested Codex defaults `context: all_turns` and `summary: auto`
+  work with full history and effort. This path has no separate reasoning
+  summary output. Claude Code's adaptive reasoning and keep-all thinking
+  defaults are accepted. Explicit unsupported reasoning preferences and
+  context edits receive a client-format 400.
 - Codex additional tool declarations become ordinary Chat function schemas.
   Namespace names are preserved at the Responses edge. Custom tools receive
   raw input text after the bridge unwraps the Chat function input. Optional
@@ -99,6 +106,23 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   Explicit unsupported function restrictions, generation controls, and output
   schemas receive a client-format 400. Generation and token counting reject
   cached-content resource references and custom safety settings.
+- Native Gemini maps `includeThoughts` to Interactions `thinking_summaries`.
+  Live probes confirmed that `auto` returns summary text and `none` preserves
+  the signature without summary text. The adapter returns enabled summaries as
+  Gemini thought parts and leaves the signature on the following replayable
+  output part.
+- Gemini tool-schema translation normalizes type enums only at schema positions.
+  Examples, defaults, and other instance data retain their exact values.
+  Claude tool schemas retain additional root keywords on the Neon path, while
+  the existing native wire projection passes its frozen byte-equality tests.
+
+The final fidelity rerun exercised Gemini CLI, Antigravity CLI, Claude Code,
+Codex CLI, Codex app-server, and the native Codex GPT baseline. The Gemini and
+Antigravity runs received thought summaries from Copilot and completed their
+tool tasks. The Claude Code trace retained `additionalProperties` in local
+tool schemas. The Codex app-server manifest
+`codex-app-server-neon-namespaced-tools-20261208-135324-560.json` points to 158
+dispatch-log events with no tool-router fatal.
 - Native Gemini model discovery comes from the active Copilot account. Its
   `countTokens` method counts the supported prompt projected into Copilot's
   Anthropic counting input. Token usage emitted by generation is authoritative

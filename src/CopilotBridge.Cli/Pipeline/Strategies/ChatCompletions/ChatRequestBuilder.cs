@@ -15,6 +15,7 @@ internal static class ChatRequestBuilder
             || (format.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
                 && ChatToolCatalog.ReadString(format, "type") != "text"))
             throw new ChatRequestException("Neon Chat Completions does not support structured output formats.");
+        ValidateHistoryAndReasoning(request, bag);
         var tools = ChatToolCatalog.Build(request, bag, codex);
         var messages = BuildMessages(request, bag, tools);
         var result = new JsonObject
@@ -58,6 +59,41 @@ internal static class ChatRequestBuilder
         }
         return (result, tools, effort);
     }
+
+    private static void ValidateHistoryAndReasoning(MessagesRequest request, JsonElement bag)
+    {
+        var extra = ChatToolCatalog.Get(bag, "request_extra");
+        if (ChatToolCatalog.Get(bag, "store").ValueKind == JsonValueKind.True
+            || HasValue(extra, "previous_response_id")
+            || HasValue(extra, "conversation")
+            || ChatToolCatalog.Get(extra, "background").ValueKind == JsonValueKind.True)
+        {
+            throw new ChatRequestException("Neon Chat Completions is stateless. Send the full conversation history without server-side state or background execution.");
+        }
+
+        var scope = ChatToolCatalog.Get(bag, "reasoning_context");
+        if (scope.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            && (scope.ValueKind != JsonValueKind.String || scope.GetString() != "all_turns"))
+            throw new ChatRequestException("Neon Chat Completions does not support a custom reasoning context scope.");
+        if (ChatToolCatalog.ReadString(bag, "reasoning_summary") is not (null or "auto" or "none")
+            || ChatToolCatalog.Get(bag, "reasoning_extra") is { ValueKind: JsonValueKind.Object } options
+                && options.EnumerateObject().Any(option => option.Value.ValueKind != JsonValueKind.Null))
+            throw new ChatRequestException("Neon Chat Completions does not support the requested reasoning summary or extension.");
+
+        if (request.Thinking is ThinkingConfigEnabled or ThinkingConfigDisabled
+            or ThinkingConfigAdaptive { Display: not (null or "omitted") }
+            || request.OutputConfig?.TaskBudget is not null)
+            throw new ChatRequestException("Neon Chat Completions supports adaptive reasoning effort without an explicit thinking budget, display, or disable override.");
+        // Claude Code sends keep-all thinking as a default. Foreign reasoning
+        // is already excluded from replay, and this default does not edit text or tools.
+        if (request.ContextManagement?.Edits?.Any(edit =>
+                edit is not ClearThinking20251015Edit { Keep: { ValueKind: JsonValueKind.String } keep }
+                || keep.GetString() != "all") == true)
+            throw new ChatRequestException("Neon Chat Completions does not support the requested context-management edits.");
+    }
+
+    private static bool HasValue(JsonElement source, string field) =>
+        ChatToolCatalog.Get(source, field).ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
 
     private static JsonArray BuildMessages(
         MessagesRequest request, JsonElement bag, ChatToolCatalog tools)

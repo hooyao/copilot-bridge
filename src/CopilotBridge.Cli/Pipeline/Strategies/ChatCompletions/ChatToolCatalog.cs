@@ -20,8 +20,12 @@ internal sealed class ChatToolCatalog
         {
             if (tool.Type is not (null or "custom"))
                 throw new ChatRequestException($"Neon cannot run the provider-hosted tool '{tool.Name}'.");
-            var schema = tool.InputSchema is null ? null :
-                JsonSerializer.SerializeToNode(tool.InputSchema, JsonContext.Default.InputSchema);
+            var schema = tool.InputSchema switch
+            {
+                { Raw: { } raw } => ParseNode(raw),
+                { } typed => JsonSerializer.SerializeToNode(typed, JsonContext.Default.InputSchema),
+                null => null,
+            };
             catalog.Add(new ChatTool(tool.Name, null, false), tool.Description, schema);
         }
         if (codex && openAi.ValueKind == JsonValueKind.Object)

@@ -20,6 +20,109 @@ namespace CopilotBridge.UnitTests;
 
 public sealed class NeonProtocolTests
 {
+    [Fact]
+    public void Gemini_Normalizes_Schema_Types_Without_Editing_Examples_Or_Defaults()
+    {
+        var request = Object("""
+            {"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],
+             "tools":[{"functionDeclarations":[{"name":"inspect_file","parameters":{
+                "type":"OBJECT","properties":{"payload":{"type":"ARRAY","items":{"type":"OBJECT",
+                "properties":{"type":{"type":"STRING"}}}}},
+                "default":{"type":"KEEP_DEFAULT"},"example":{"type":"KEEP_EXAMPLE"},
+                "enum":[{"type":"KEEP_ENUM"}],"const":{"type":"KEEP_CONST"}}}]}]}
+            """);
+        var schema = GeminiInteractionRequest.Build(request, stream: true)["tools"]![0]!["parameters"]!;
+        Assert.Equal("object", schema["type"]!.GetValue<string>());
+        Assert.Equal("array", schema["properties"]!["payload"]!["type"]!.GetValue<string>());
+        Assert.Equal("string", schema["properties"]!["payload"]!["items"]!["properties"]!["type"]!["type"]!.GetValue<string>());
+        Assert.Equal("KEEP_DEFAULT", schema["default"]!["type"]!.GetValue<string>());
+        Assert.Equal("KEEP_EXAMPLE", schema["example"]!["type"]!.GetValue<string>());
+        Assert.Equal("KEEP_ENUM", schema["enum"]![0]!["type"]!.GetValue<string>());
+        Assert.Equal("KEEP_CONST", schema["const"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Claude_ToolSchema_Keeps_Additional_Root_Keywords()
+    {
+        var request = JsonSerializer.Deserialize("""
+            {"model":"gemini-4-neon","messages":[],"tools":[{"name":"read","input_schema":{
+                "type":"object","properties":{"path":{"type":"string"}},"required":["path"],
+                "additionalProperties":false,"$defs":{"local":{"type":"string"}}}}]}
+            """, JsonContext.Default.MessagesRequest)!;
+        var schema = ChatRequestBuilder.Build(request, codex: false).Body["tools"]![0]!["function"]!["parameters"]!;
+        Assert.False(schema["additionalProperties"]!.GetValue<bool>());
+        Assert.Equal("string", schema["$defs"]!["local"]!["type"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("previous_response_id", "\"resp_previous\"")]
+    [InlineData("conversation", "\"conv_session\"")]
+    [InlineData("background", "true")]
+    [InlineData("store", "true")]
+    [InlineData("reasoning", """{"summary":"detailed"}""")]
+    [InlineData("reasoning", """{"context":"current_turn"}""")]
+    public async Task Neon_Rejects_Unsupported_Responses_State_And_Reasoning_Options(string property, string value)
+    {
+        var json = Object("""{"model":"gemini-4-neon","input":[]}""");
+        json[property] = JsonNode.Parse(value);
+        var request = JsonSerializer.Deserialize(json.ToJsonString(), JsonContext.Default.ResponsesRequest)!;
+        var ir = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request, new Dictionary<string, string>(), CancellationToken.None);
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(ir, codex: true));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"enabled","budget_tokens":1024}""")]
+    [InlineData("""{"type":"disabled"}""")]
+    [InlineData("""{"type":"adaptive","display":"summarized"}""")]
+    public void Neon_Rejects_Unsupported_Claude_Thinking_Overrides(string thinking)
+    {
+        var json = Object("""{"model":"gemini-4-neon","messages":[]}""");
+        json["thinking"] = JsonNode.Parse(thinking);
+        var request = JsonSerializer.Deserialize(json.ToJsonString(), JsonContext.Default.MessagesRequest)!;
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(request, codex: false));
+    }
+
+    [Theory]
+    [InlineData(true, "auto")]
+    [InlineData(false, "none")]
+    public void Gemini_Thought_Summaries_Follow_The_Request_And_Keep_Signatures_On_Output(
+        bool includeThoughts, string upstreamMode)
+    {
+        var request = Object("""{"contents":[],"generationConfig":{"thinkingConfig":{}}}""");
+        request["generationConfig"]!["thinkingConfig"]!["includeThoughts"] = includeThoughts;
+        var translated = GeminiInteractionRequest.Build(request, stream: true);
+        Assert.Equal(upstreamMode, translated["generation_config"]!["thinking_summaries"]!.GetValue<string>());
+
+        var relay = new GeminiInteractionResponse(includeThoughts);
+        relay.Accept(Object("""{"event_type":"step.start","index":0,"step":{"type":"thought"}}"""));
+        var streamed = relay.Accept(Object("""
+            {"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Reviewing the inputs."}}}
+            """));
+        if (includeThoughts)
+        {
+            var part = streamed!["candidates"]![0]!["content"]!["parts"]![0]!;
+            Assert.True(part["thought"]!.GetValue<bool>());
+            Assert.Equal("Reviewing the inputs.", part["text"]!.GetValue<string>());
+            Assert.Null(part["thoughtSignature"]);
+        }
+        else
+        {
+            Assert.Null(streamed);
+        }
+
+        var buffered = GeminiInteractionResponse.TranslateBuffered(Object("""
+            {"status":"completed","steps":[
+                {"type":"thought","signature":"local-state","summary":[{"type":"text","text":"Reviewing the inputs."}]},
+                {"type":"model_output","content":[{"type":"text","text":"Done."}]}]}
+            """), includeThoughts);
+        var parts = buffered["candidates"]![0]!["content"]!["parts"]!.AsArray();
+        Assert.Equal(includeThoughts ? 2 : 1, parts.Count);
+        if (includeThoughts) Assert.True(parts[0]!["thought"]!.GetValue<bool>());
+        Assert.Equal("local-state", parts[^1]!["thoughtSignature"]!.GetValue<string>());
+        Assert.Equal("Done.", parts[^1]!["text"]!.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("toolConfig", """{"functionCallingConfig":{"mode":"NONE"}}""")]
     [InlineData("toolConfig", """{"functionCallingConfig":{"mode":"ANY"}}""")]

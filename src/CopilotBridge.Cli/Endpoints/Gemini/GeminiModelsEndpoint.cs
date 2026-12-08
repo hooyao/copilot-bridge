@@ -126,6 +126,7 @@ internal static class GeminiModelsEndpoint
         try
         {
             byte[] outbound;
+            bool includeThoughts;
             try
             {
                 using var inbound = await InboundBody.ReadPooledAsync(context.Request.Body, ct);
@@ -139,6 +140,7 @@ internal static class GeminiModelsEndpoint
                     input = nested.AsObject();
                 }
                 var interaction = GeminiInteractionRequest.Build(input, streaming);
+                includeThoughts = interaction["generation_config"]?["thinking_summaries"]?.GetValue<string>() == "auto";
                 outbound = JsonSerializer.SerializeToUtf8Bytes(
                     count ? GeminiTokenCount.Build(interaction) : interaction, JsonContext.Default.JsonObject);
             }
@@ -170,7 +172,7 @@ internal static class GeminiModelsEndpoint
             {
                 if (upstream.Content.Headers.ContentType?.MediaType != "text/event-stream")
                     throw new UpstreamResponseFailedException("expected_interactions_sse");
-                await RelayAsync(upstream, downstream, capture, timeout.Value.StreamIdleTimeoutSeconds, ct);
+                await RelayAsync(upstream, downstream, capture, timeout.Value.StreamIdleTimeoutSeconds, includeThoughts, ct);
                 return;
             }
 
@@ -184,7 +186,7 @@ internal static class GeminiModelsEndpoint
                     ["totalTokens"] = json["input_tokens"]?.DeepClone()
                         ?? throw new UpstreamResponseFailedException("missing_input_tokens"),
                 }
-                : GeminiInteractionResponse.TranslateBuffered(json);
+                : GeminiInteractionResponse.TranslateBuffered(json, includeThoughts);
             await WriteJsonAsync(downstream, result, ct);
         }
         catch (BadHttpRequestException ex) when (!downstream.HasStarted)
@@ -218,7 +220,7 @@ internal static class GeminiModelsEndpoint
     }
 
     private static async Task RelayAsync(HttpResponseMessage upstream, HttpResponse downstream,
-        RawResponseCapture? capture, int idleSeconds, CancellationToken ct)
+        RawResponseCapture? capture, int idleSeconds, bool includeThoughts, CancellationToken ct)
     {
         downstream.ContentType = "text/event-stream";
         downstream.Headers.CacheControl = "no-cache";
@@ -227,7 +229,7 @@ internal static class GeminiModelsEndpoint
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         await using var events = SseParser.Create(stream).EnumerateAsync(readCts.Token).GetAsyncEnumerator(readCts.Token);
         var reader = new StreamIdleReader(events, readCts, TimeSpan.FromSeconds(idleSeconds), TimeSpan.Zero);
-        var response = new GeminiInteractionResponse();
+        var response = new GeminiInteractionResponse(includeThoughts);
         while (await reader.MoveNextAsync(ct) == StreamReadOutcome.Event)
         {
             var data = events.Current.Data;

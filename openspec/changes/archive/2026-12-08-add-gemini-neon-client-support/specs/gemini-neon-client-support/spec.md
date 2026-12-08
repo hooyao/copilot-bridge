@@ -136,6 +136,22 @@ Translated routes SHALL preserve supported text, call/result correlation, output
 - **WHEN** upstream tool fragments continue arriving without producing client output
 - **THEN** the bridge emits downstream keepalives at the configured interval
 
+#### Scenario: A native Gemini client requests thought summaries
+
+- **WHEN** the client enables `includeThoughts` and Copilot supplies summary text
+- **THEN** the bridge returns that text in Gemini thought parts
+- **AND** the opaque signature stays on the following replayable output part
+
+#### Scenario: A native Gemini or Claude tool schema includes data and constraints
+
+- **WHEN** the schema includes examples, defaults, or additional JSON Schema keywords
+- **THEN** the bridge retains those values while translating Gemini's schema type enums
+
+#### Scenario: A translated Chat request relies on unsupported state or reasoning controls
+
+- **WHEN** a request specifies server-managed conversation state, unsupported context edits, or a non-default reasoning control that Chat cannot represent
+- **THEN** the bridge responds with a client-format 400 before inference
+
 ### Requirement: Real client execution determines acceptance
 
 The change SHALL require separate live, headless Gemini 4 Neon verdicts for Codex, Claude Code, Gemini CLI, Antigravity CLI, and Pi against a bridge subprocess on an isolated port. Each run SHALL record the pinned version, resolved upstream model, client-owned evidence, and its own outcome. At minimum the task SHALL trigger multiple local tools with dependent steps, produce a verified side effect, feed results back through the bridge, and complete afterward. Codex SHALL additionally have a manifest-selected, nonempty dispatch log without routing or payload errors. The affected native Codex-to-GPT baseline SHALL pass. For this rollout, the owner approved closure with the live Claude-to-Claude baseline unverified because the project's Copilot test account lost access to native Claude models. The project SHALL disclose that verification limitation.

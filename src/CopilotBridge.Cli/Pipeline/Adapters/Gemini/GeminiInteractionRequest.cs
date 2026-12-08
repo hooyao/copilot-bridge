@@ -163,21 +163,35 @@ internal static class GeminiInteractionRequest
 
     private static JsonNode? NormalizeSchema(JsonNode? node)
     {
-        if (node is JsonObject value)
+        if (node is not JsonObject schema) return node?.DeepClone();
+        var result = new JsonObject();
+        foreach (var (key, child) in schema)
         {
-            var result = new JsonObject();
-            foreach (var (key, child) in value)
+            // Only schema positions use Gemini's enum spelling. Fields such
+            // as default, enum, and examples contain user data, not schemas.
+            result[key] = (key, child) switch
             {
-                result[key] = key == "type" && child is JsonValue literal
-                    && literal.TryGetValue<string>(out var type)
-                    ? JsonValue.Create(type.ToLowerInvariant())
-                    : NormalizeSchema(child);
-            }
-            return result;
+                ("type", JsonValue literal) when literal.TryGetValue<string>(out var type)
+                    => JsonValue.Create(type.ToLowerInvariant()),
+                ("properties" or "patternProperties" or "$defs" or "definitions" or "dependentSchemas",
+                    JsonObject children) => NormalizeSchemaMap(children),
+                ("allOf" or "anyOf" or "oneOf" or "prefixItems" or "items", JsonArray children)
+                    => new JsonArray(children.Select(NormalizeSchema).ToArray()),
+                ("items" or "additionalItems" or "additionalProperties" or "not" or "contains" or "propertyNames"
+                    or "if" or "then" or "else" or "unevaluatedProperties" or "unevaluatedItems", _)
+                    => NormalizeSchema(child),
+                _ => child?.DeepClone(),
+            };
         }
-        return node is JsonArray array
-            ? new JsonArray(array.Select(NormalizeSchema).ToArray())
-            : node?.DeepClone();
+        return result;
+    }
+
+    private static JsonObject NormalizeSchemaMap(JsonObject schemas)
+    {
+        var result = new JsonObject();
+        foreach (var (key, schema) in schemas)
+            result[key] = NormalizeSchema(schema);
+        return result;
     }
 
     private static JsonObject BuildGenerationConfig(JsonObject generation)
@@ -208,7 +222,7 @@ internal static class GeminiInteractionRequest
                                 result["thinking_level"] = setting.GetValue<string>().ToLowerInvariant();
                                 break;
                             case "includeThoughts":
-                                if (setting.GetValue<bool>()) result["thinking_summaries"] = "auto";
+                                result["thinking_summaries"] = setting.GetValue<bool>() ? "auto" : "none";
                                 break;
                             default:
                                 throw new GeminiRequestException("Neon does not support the requested thinking configuration.");
