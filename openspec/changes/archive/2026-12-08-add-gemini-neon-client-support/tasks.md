@@ -46,3 +46,7 @@
 - [x] 7.1 Capture the effective gateway/auth configuration for Gemini CLI and Antigravity CLI in isolated homes. Determine the Antigravity CLI launch configuration and any native request shapes required alongside Gemini CLI.
 - [x] 7.2 Add `config gemini-cli` and `config antigravity` with port override, dry run, safe writes, and status reporting. Test backup, repeat execution, malformed configuration, preserved user settings, and secret-free status through the existing config command entry points.
 - [x] 7.3 Verify both generated configurations with real headless clients on the isolated bridge. Confirm exact-ID inference and native tool execution on Antigravity CLI, reuse the Gemini CLI execution verdict, and document the launch commands and effective settings.
+
+## PR follow-up
+
+- [x] Canonicalize generated launcher line endings so a CRLF checkout preserves idempotent configuration. The targeted tests failed with normalization disabled and passed after restoring it on the same CRLF source.

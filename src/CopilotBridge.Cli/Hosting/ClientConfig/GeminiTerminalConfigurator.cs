@@ -152,7 +152,7 @@ internal sealed class GeminiTerminalConfigurator(string clientId) : IClientConfi
     {
         var header = PortMarker + connection.Port.ToString(CultureInfo.InvariantCulture);
         var call = IsAntigravity ? "agy --settings '{\"modelProvider\":\"gemini\"}'" : "gemini";
-        return OperatingSystem.IsWindows() ? $$"""
+        var script = OperatingSystem.IsWindows() ? $$"""
             {{header}}
             $previousGeminiUrl = $env:GOOGLE_GEMINI_BASE_URL
             $previousGeminiKey = $env:GEMINI_API_KEY
@@ -166,12 +166,14 @@ internal sealed class GeminiTerminalConfigurator(string clientId) : IClientConfi
                 $env:GEMINI_API_KEY = $previousGeminiKey
             }
             exit $clientExit
-            """ + "\n" : $$"""
+            """ : $$"""
             {{header}}
             export GOOGLE_GEMINI_BASE_URL='{{connection.GeminiBaseUrl}}'
             export GEMINI_API_KEY='copilot-bridge-local'
             exec {{call}} "$@"
-            """ + "\n";
+            """;
+        // Raw string literals retain the source checkout's line endings.
+        return script.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n";
     }
 
     private bool TryReadLauncher(string content, out BridgeConnection? connection)

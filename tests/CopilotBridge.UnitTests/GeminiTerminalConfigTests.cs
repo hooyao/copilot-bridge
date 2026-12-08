@@ -33,6 +33,7 @@ public sealed class GeminiTerminalConfigTests
             var apply = await RunAsync(root.FullName, homeKey, "config", client, "--port", "18765");
             Assert.Equal(0, apply.Exit);
             var launcherContent = await File.ReadAllTextAsync(launcher);
+            Assert.DoesNotContain('\r', launcherContent);
             var settingsContent = await File.ReadAllTextAsync(settings);
             if (client == "gemini-cli")
             {
@@ -48,7 +49,7 @@ public sealed class GeminiTerminalConfigTests
             }
 
             var again = await RunAsync(root.FullName, homeKey, "config", client, "--port", "18765");
-            Assert.Equal(0, again.Exit);
+            Assert.True(again.Exit == 0, again.Text);
             Assert.Contains("Already up to date", again.Text);
             Assert.Equal(launcherContent, await File.ReadAllTextAsync(launcher));
             Assert.Equal(settingsContent, await File.ReadAllTextAsync(settings));
