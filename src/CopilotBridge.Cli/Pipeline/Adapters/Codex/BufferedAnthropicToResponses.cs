@@ -43,9 +43,15 @@ internal static class BufferedAnthropicToResponses
                 writer.WriteStartObject();
                 writer.WriteString("id", ReadString(root, "id") ?? "resp_bridge");
                 writer.WriteString("object", "response");
-                writer.WriteString("status", ReadString(root, "stop_reason") == "max_tokens"
-                    ? "incomplete"
-                    : "completed");
+                var stopReason = ReadString(root, "stop_reason");
+                var incompleteReason = ResponsesTerminalReason.FromStopReason(stopReason);
+                writer.WriteString("status", incompleteReason is not null || stopReason == "max_tokens" ? "incomplete" : "completed");
+                if (incompleteReason is not null)
+                {
+                    writer.WriteStartObject("incomplete_details");
+                    writer.WriteString("reason", incompleteReason);
+                    writer.WriteEndObject();
+                }
                 writer.WriteString("model", ReadString(root, "model") ?? "unknown");
                 writer.WritePropertyName("output");
                 writer.WriteStartArray();

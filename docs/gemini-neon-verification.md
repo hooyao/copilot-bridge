@@ -36,7 +36,7 @@ users select the exact ID explicitly.
 
 ## Build and regression evidence
 
-- The non-integration suite passed 2,088 tests. Deliberately breaking exact
+- The non-integration suite passed 2,098 tests. Deliberately breaking exact
   Neon routing, tool/text ordering, Gemini signature replay, configuration
   provider selection, and the Pi model guard produced the expected contract
   failures. The tests passed again with the production behavior restored.
@@ -83,6 +83,14 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   summary output. Claude Code's adaptive reasoning and keep-all thinking
   defaults are accepted. Explicit unsupported reasoning preferences and
   context edits receive a client-format 400.
+- Translated Claude Code and Codex requests pass `temperature` and `top_p`.
+  Explicit unsupported sampling controls such as `top_k` receive a client-format
+  400. A live custom-stop probe truncated the text but returned the same
+  `finish_reason: stop` as an ordinary completion, with no matched sequence.
+  The translated routes reject custom stop sequences since they cannot report
+  the requested termination accurately. On a content filter or token cap,
+  Claude Code receives refusal or max-tokens termination. Codex receives an
+  incomplete response with the matching cause. Partial tool calls are withheld.
 - Codex additional tool declarations become ordinary Chat function schemas.
   Namespace names are preserved at the Responses edge. Custom tools receive
   raw input text after the bridge unwraps the Chat function input. Optional
@@ -111,6 +119,10 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   the signature without summary text. The adapter returns enabled summaries as
   Gemini thought parts and leaves the signature on the following replayable
   output part.
+- A live two-token Interactions probe reported `incomplete` without a cause
+  in both buffered and streaming modes. The bridge returns Gemini's
+  `OTHER` finish reason when the provider omits the cause. Explicit token-limit
+  and content-filter reasons become `MAX_TOKENS` and `SAFETY` respectively.
 - Gemini tool-schema translation normalizes type enums only at schema positions.
   Examples, defaults, and other instance data retain their exact values.
   Claude tool schemas retain additional root keywords on the Neon path, while
@@ -123,6 +135,13 @@ tool tasks. The Claude Code trace retained `additionalProperties` in local
 tool schemas. The Codex app-server manifest
 `codex-app-server-neon-namespaced-tools-20261208-135324-560.json` points to 158
 dispatch-log events with no tool-router fatal.
+
+The sampling and termination rerun passed the same six client scenarios.
+Codex app-server's latest replay, `codex-app-server-neon-namespaced-tools-20261208-142022-540.json`,
+contained 159 dispatch-log events and no tool-router fatal. The native Gemini
+API contract also exercised buffered and streamed two-token limits against
+live Copilot and confirmed that neither response was reported as a normal
+stop or exposed a provider continuation token.
 - Native Gemini model discovery comes from the active Copilot account. Its
   `countTokens` method counts the supported prompt projected into Copilot's
   Anthropic counting input. Token usage emitted by generation is authoritative

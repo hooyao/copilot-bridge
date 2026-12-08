@@ -152,6 +152,28 @@ Translated routes SHALL preserve supported text, call/result correlation, output
 - **WHEN** a request specifies server-managed conversation state, unsupported context edits, or a non-default reasoning control that Chat cannot represent
 - **THEN** the bridge responds with a client-format 400 before inference
 
+#### Scenario: A translated Chat request specifies supported sampling controls
+
+- **WHEN** Claude Code or Codex supplies `temperature` or `top_p`
+- **THEN** the bridge forwards the numeric controls to Chat Completions
+
+#### Scenario: A translated Chat request supplies custom stop sequences
+
+- **WHEN** a request supplies a custom stop sequence and Chat Completions does not identify the matched sequence
+- **THEN** the bridge rejects the request before inference
+
+#### Scenario: Chat Completions filters or truncates the output
+
+- **WHEN** Chat Completions reports a content filter or token-limit finish
+- **THEN** Claude Code receives the corresponding refusal or max-tokens reason, and Codex receives an incomplete response with the corresponding reason
+- **AND** partial tool calls from that turn are not emitted
+
+#### Scenario: Gemini Interactions ends an incomplete turn without a cause
+
+- **WHEN** Interactions marks the turn incomplete and omits the reason
+- **THEN** the native Gemini response uses the `OTHER` finish reason
+- **AND** unfinished tool steps and the provider continuation token are not emitted
+
 ### Requirement: Real client execution determines acceptance
 
 The change SHALL require separate live, headless Gemini 4 Neon verdicts for Codex, Claude Code, Gemini CLI, Antigravity CLI, and Pi against a bridge subprocess on an isolated port. Each run SHALL record the pinned version, resolved upstream model, client-owned evidence, and its own outcome. At minimum the task SHALL trigger multiple local tools with dependent steps, produce a verified side effect, feed results back through the bridge, and complete afterward. Codex SHALL additionally have a manifest-selected, nonempty dispatch log without routing or payload errors. The affected native Codex-to-GPT baseline SHALL pass. For this rollout, the owner approved closure with the live Claude-to-Claude baseline unverified because the project's Copilot test account lost access to native Claude models. The project SHALL disclose that verification limitation.

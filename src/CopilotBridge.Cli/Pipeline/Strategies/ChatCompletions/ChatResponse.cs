@@ -22,13 +22,15 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
         ReadUsage(upstream);
         var choice = ReadChoice(upstream) ?? throw InvalidResponse();
         var message = choice["message"]?.AsObject() ?? throw InvalidResponse();
+        var finish = RequireString(choice, "finish_reason");
+        var stop = StopReason(finish);
         var content = new JsonArray();
         if (ReadString(message, "content") is { Length: > 0 } text)
             content.Add((JsonNode)Text(text));
-        if (message["tool_calls"] is JsonArray calls)
+        var calls = message["tool_calls"]?.AsArray();
+        if (ShouldEmitToolCalls(finish, calls?.Count ?? 0))
         {
-            CheckParallelCalls(calls.Count);
-            foreach (var raw in calls)
+            foreach (var raw in calls!)
             {
                 var call = raw?.AsObject() ?? throw InvalidResponse();
                 var function = call["function"]?.AsObject() ?? throw InvalidResponse();
@@ -36,7 +38,7 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
                 content.Add((JsonNode)ToolBlock(tool, RequireString(call, "id"), input));
             }
         }
-        return Message(content, StopReason(RequireString(choice, "finish_reason")), Usage());
+        return Message(content, stop, Usage());
     }
 
     public IEnumerable<SseItem<string>> Accept(string data)
@@ -45,19 +47,22 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
         if (data == "[DONE]")
         {
             if (_finish is null || _messageId is null) throw InvalidResponse();
-            CheckParallelCalls(_calls.Count);
+            var stop = StopReason(_finish);
+            var emitToolCalls = ShouldEmitToolCalls(_finish, _calls.Count);
             if (_textIndex is { } textIndex)
                 yield return BlockStop(textIndex);
             foreach (var block in _deferred)
             {
-                var index = _nextIndex++;
                 if (block is DeferredText text)
                 {
-                    yield return BlockStart(index, Text(""));
-                    yield return BlockDelta(index, TextFragment(text.Value.ToString()));
-                    yield return BlockStop(index);
+                    var deferredIndex = _nextIndex++;
+                    yield return BlockStart(deferredIndex, Text(""));
+                    yield return BlockDelta(deferredIndex, TextFragment(text.Value.ToString()));
+                    yield return BlockStop(deferredIndex);
                     continue;
                 }
+                if (!emitToolCalls) continue;
+                var index = _nextIndex++;
                 var call = (CallFragments)block;
                 var id = call.Id ?? throw InvalidResponse();
                 var (tool, input) = ReadTool(call.Name.ToString(), call.Arguments.ToString());
@@ -71,7 +76,7 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
             }
             yield return Event("message_delta", new JsonObject
             {
-                ["delta"] = new JsonObject { ["stop_reason"] = StopReason(_finish) },
+                ["delta"] = new JsonObject { ["stop_reason"] = stop },
                 ["usage"] = Usage(),
             });
             yield return Event("message_stop", new JsonObject());
@@ -121,10 +126,13 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
         _finish = ReadString(selected, "finish_reason");
     }
 
-    private void CheckParallelCalls(int count)
+    private bool ShouldEmitToolCalls(string finish, int count)
     {
+        if (finish is "length" or "content_filter") return false;
+        if ((finish == "tool_calls") != (count > 0)) throw InvalidResponse();
         if (!allowParallelTools && count > 1)
             throw new UpstreamResponseFailedException("parallel_neon_tool_calls_disallowed");
+        return count > 0;
     }
 
     private void AccumulateCall(JsonObject source)
@@ -210,12 +218,12 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
     private static long Count(JsonObject? item, string field) =>
         item?[field] is JsonValue value && value.TryGetValue<long>(out var count) && count >= 0 ? count : 0;
 
-    private static string StopReason(string reason) => reason switch
+    private string StopReason(string reason) => reason switch
     {
         "stop" => "end_turn",
         "tool_calls" => "tool_use",
-        "length" => "max_tokens",
-        "content_filter" => "refusal",
+        "length" => codex ? "max_output_tokens" : "max_tokens",
+        "content_filter" => codex ? "content_filter" : "refusal",
         _ => throw InvalidResponse(),
     };
 

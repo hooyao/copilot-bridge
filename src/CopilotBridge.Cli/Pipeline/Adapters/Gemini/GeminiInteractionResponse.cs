@@ -20,7 +20,10 @@ internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
     {
         var response = new GeminiInteractionResponse(includeThoughts) { _id = ReadString(interaction, "id") };
         var parts = new JsonArray();
-        foreach (var node in interaction["steps"]?.AsArray() ?? throw InvalidResponse())
+        var steps = interaction["steps"]?.AsArray();
+        if (steps is null && ReadString(interaction, "status") == "incomplete")
+            return response.Frame(parts, response.FinishReason(interaction), interaction["usage"]);
+        foreach (var node in steps ?? throw InvalidResponse())
         {
             if (node is not JsonObject step) throw InvalidResponse();
             switch (ReadString(step, "type"))
@@ -77,8 +80,9 @@ internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
             }
             case "interaction.completed":
             {
-                if (_steps.Count != 0) throw InvalidResponse();
                 var interaction = evt["interaction"]?.AsObject() ?? throw InvalidResponse();
+                if (_steps.Count != 0 && ReadString(interaction, "status") != "incomplete")
+                    throw InvalidResponse();
                 var finish = FinishReason(interaction);
                 Completed = true;
                 return Frame(null, finish, interaction["usage"]);
@@ -187,7 +191,7 @@ internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
         {
             "max_output_tokens" => "MAX_TOKENS",
             "content_filter" => "SAFETY",
-            _ => throw InvalidResponse(),
+            _ => "OTHER",
         },
         _ => throw InvalidResponse(),
     };

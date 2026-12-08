@@ -220,6 +220,22 @@ public sealed class NeonUpstreamContractTests(ITestOutputHelper output)
         Assert.True(claude > simple);
         Assert.Equal("STOP", generation["candidates"]![0]!["finishReason"]!.GetValue<string>());
         output.WriteLine($"Native Gemini token counts: simple={simple}, tool-rich estimate={rich}, Interactions billed prompt={actual}, Claude count={claude}.");
+
+        var capped = Parse("""
+            {"contents":[{"role":"user","parts":[{"text":"Write a paragraph explaining how apples grow. Use at least 100 words."}]}],
+             "generationConfig":{"maxOutputTokens":2,"thinkingConfig":{"includeThoughts":false,"thinkingLevel":"LOW"}}}
+            """);
+        var cappedBuffered = await PostOkAsync(http, modelPath + ":generateContent", capped);
+        using var cappedBody = new StringContent(capped.ToJsonString(), Encoding.UTF8, "application/json");
+        using var stream = await http.PostAsync(modelPath + ":streamGenerateContent?alt=sse", cappedBody);
+        var streamBody = await stream.Content.ReadAsStringAsync();
+        Assert.True(stream.IsSuccessStatusCode, $"Native Gemini capped stream returned {(int)stream.StatusCode}.");
+        var cappedStream = StreamObjects(streamBody).Last();
+        foreach (var candidate in new[] { cappedBuffered, cappedStream })
+        {
+            Assert.Contains(candidate["candidates"]![0]!["finishReason"]!.GetValue<string>(), new[] { "OTHER", "MAX_TOKENS" });
+            Assert.Null(candidate["continuation_token"]);
+        }
     }
 
     [Fact]

@@ -6,6 +6,9 @@ namespace CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
 
 internal static class ChatRequestBuilder
 {
+    private static readonly string[] UnsupportedSamplingControls =
+        ["top_k", "min_p", "seed", "logit_bias", "frequency_penalty", "presence_penalty"];
+
     public static (JsonObject Body, ChatToolCatalog Tools, string? Effort) Build(
         MessagesRequest request, bool codex)
     {
@@ -27,9 +30,7 @@ internal static class ChatRequestBuilder
         if (request.Stream == true)
             result["stream_options"] = new JsonObject { ["include_usage"] = true };
         if (request.MaxTokens > 0) result["max_tokens"] = request.MaxTokens;
-        if (request.Temperature is { } temperature) result["temperature"] = temperature;
-        if (request.StopSequences is { Count: > 0 } stop)
-            result["stop"] = new JsonArray(stop.Select(value => (JsonNode?)value).ToArray());
+        ApplySampling(request, ChatToolCatalog.Get(bag, "request_extra"), result);
 
         if (tools.Definitions.Count > 0)
             result["tools"] = tools.Definitions;
@@ -58,6 +59,47 @@ internal static class ChatRequestBuilder
             result["reasoning_effort"] = effort;
         }
         return (result, tools, effort);
+    }
+
+    private static void ApplySampling(MessagesRequest request, JsonElement extra, JsonObject result)
+    {
+        var stop = ChatToolCatalog.Get(extra, "stop");
+        if (request.StopSequences is { Count: > 0 }
+            || HasValue(extra, "stop_sequences")
+            || (stop.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+                && (stop.ValueKind != JsonValueKind.Array || stop.GetArrayLength() != 0)))
+            throw new ChatRequestException("Neon Chat Completions cannot report which custom stop sequence matched.");
+
+        if (request.TopK is not null)
+            throw new ChatRequestException("Neon Chat Completions does not support top_k.");
+        foreach (var field in UnsupportedSamplingControls)
+        {
+            if (HasValue(extra, field))
+                throw new ChatRequestException($"Neon Chat Completions does not support the sampling control '{field}'.");
+        }
+
+        var temperature = request.Temperature ?? ReadSamplingNumber(extra, "temperature");
+        var topP = request.TopP ?? ReadSamplingNumber(extra, "top_p");
+        if (temperature is { } t)
+        {
+            if (!double.IsFinite(t) || t is < 0 or > 2)
+                throw new ChatRequestException("temperature must be between 0 and 2.");
+            result["temperature"] = t;
+        }
+        if (topP is { } p)
+        {
+            if (!double.IsFinite(p) || p is < 0 or > 1)
+                throw new ChatRequestException("top_p must be between 0 and 1.");
+            result["top_p"] = p;
+        }
+    }
+
+    private static double? ReadSamplingNumber(JsonElement extra, string field)
+    {
+        var value = ChatToolCatalog.Get(extra, field);
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return null;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)) return number;
+        throw new ChatRequestException($"The sampling control '{field}' must be a number.");
     }
 
     private static void ValidateHistoryAndReasoning(MessagesRequest request, JsonElement bag)

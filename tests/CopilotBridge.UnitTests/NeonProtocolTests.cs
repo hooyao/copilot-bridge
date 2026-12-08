@@ -21,6 +21,129 @@ namespace CopilotBridge.UnitTests;
 public sealed class NeonProtocolTests
 {
     [Fact]
+    public async Task Neon_Forwards_Claude_And_Responses_Sampling_Controls()
+    {
+        var claude = JsonSerializer.Deserialize("""
+            {"model":"gemini-4-neon","messages":[],"temperature":0.2,"top_p":0.6}
+            """, JsonContext.Default.MessagesRequest)!;
+        var request = JsonSerializer.Deserialize("""
+            {"model":"gemini-4-neon","input":[],"temperature":0.2,"top_p":0.6}
+            """, JsonContext.Default.ResponsesRequest)!;
+        var codex = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request, new Dictionary<string, string>(), CancellationToken.None);
+        foreach (var (input, isCodex) in new[] { (claude, false), (codex, true) })
+        {
+            var wire = ChatRequestBuilder.Build(input, isCodex).Body;
+            Assert.Equal(0.2, wire["temperature"]!.GetValue<double>());
+            Assert.Equal(0.6, wire["top_p"]!.GetValue<double>());
+        }
+        Assert.DoesNotContain("top_p", JsonSerializer.Serialize(claude, JsonContext.Default.MessagesRequest));
+    }
+
+    [Theory]
+    [InlineData("stop_sequences", """["STOPMARK"]""")]
+    [InlineData("top_k", "1")]
+    public void Neon_Rejects_Unsupported_Claude_Sampling_And_Stop_Controls(string property, string value)
+    {
+        var json = Object("""{"model":"gemini-4-neon","messages":[]}""");
+        json[property] = JsonNode.Parse(value);
+        var request = JsonSerializer.Deserialize(json.ToJsonString(), JsonContext.Default.MessagesRequest)!;
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(request, codex: false));
+    }
+
+    [Theory]
+    [InlineData("stop", """["STOPMARK"]""")]
+    [InlineData("top_k", "1")]
+    [InlineData("top_p", "\"wrong type\"")]
+    public async Task Neon_Rejects_Unsupported_Responses_Sampling_And_Stop_Controls(string property, string value)
+    {
+        var json = Object("""{"model":"gemini-4-neon","input":[]}""");
+        json[property] = JsonNode.Parse(value);
+        var request = JsonSerializer.Deserialize(json.ToJsonString(), JsonContext.Default.ResponsesRequest)!;
+        var ir = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request, new Dictionary<string, string>(), CancellationToken.None);
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(ir, codex: true));
+    }
+
+    [Theory]
+    [InlineData("content_filter", "refusal", "content_filter")]
+    [InlineData("length", "max_tokens", "max_output_tokens")]
+    public void Neon_Reports_Incomplete_Turns_Without_Emitting_Partial_Tool_Calls(
+        string finish, string claudeReason, string codexReason)
+    {
+        var request = new MessagesRequest
+        {
+            Model = "gemini-4-neon", Messages = [], Tools = [new Tool { Name = "read" }],
+        };
+        var tools = ChatToolCatalog.Build(request, default, false);
+        var buffered = Object("""
+            {"id":"turn","choices":[{"finish_reason":"placeholder","message":{
+              "role":"assistant","tool_calls":[{"id":"call_partial","function":{"name":"read","arguments":"{"}}]}}]}
+            """);
+        buffered["choices"]![0]!["finish_reason"] = finish;
+        var claude = new ChatResponse(request.Model, tools, codex: false).ConvertBuffered(buffered);
+        Assert.Empty(claude["content"]!.AsArray());
+        Assert.Equal(claudeReason, claude["stop_reason"]!.GetValue<string>());
+
+        var bufferedIr = new ChatResponse(request.Model, tools, codex: true).ConvertBuffered(buffered);
+        var codex = Object(Encoding.UTF8.GetString(BufferedAnthropicToResponses.TryTranslate(
+            Encoding.UTF8.GetBytes(bufferedIr.ToJsonString()))!));
+        Assert.Equal("incomplete", codex["status"]!.GetValue<string>());
+        Assert.Equal(codexReason, codex["incomplete_details"]!["reason"]!.GetValue<string>());
+        Assert.Empty(codex["output"]!.AsArray());
+
+        var frame = Object("""
+            {"id":"turn","choices":[{"finish_reason":"placeholder","delta":{
+              "tool_calls":[{"index":0,"id":"call_partial","function":{"name":"read","arguments":"{"}}]}}]}
+            """);
+        frame["choices"]![0]!["finish_reason"] = finish;
+        var stream = new AnthropicToResponsesStream(request.Model);
+        var codexConverter = new ChatResponse(request.Model, tools, codex: true);
+        var streaming = codexConverter.Accept(frame.ToJsonString()).Concat(codexConverter.Accept("[DONE]"))
+            .SelectMany(stream.Translate).Concat(stream.Flush()).ToArray();
+        Assert.DoesNotContain(streaming, item => item.EventType is "response.completed" or "response.output_item.done");
+        var terminal = Assert.Single(streaming, item => item.EventType == "response.incomplete");
+        Assert.Equal(codexReason, Object(terminal.Data)["response"]!["incomplete_details"]!["reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Native_Gemini_Reports_Safety_Termination_In_Both_Response_Shapes()
+    {
+        var terminal = Object("""{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"steps":[]}""");
+        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal);
+        var streamed = new GeminiInteractionResponse().Accept(new JsonObject
+        {
+            ["event_type"] = "interaction.completed",
+            ["interaction"] = terminal.DeepClone(),
+        });
+        Assert.Equal("SAFETY", buffered["candidates"]![0]!["finishReason"]!.GetValue<string>());
+        Assert.Equal("SAFETY", streamed!["candidates"]![0]!["finishReason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Native_Gemini_Reports_Incomplete_Without_A_Provider_Reason_Or_Completed_Step()
+    {
+        var terminal = Object("""{"status":"incomplete","usage":{"total_tokens":2},"continuation_token":"hidden"}""");
+        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal);
+        Assert.Equal("OTHER", buffered["candidates"]![0]!["finishReason"]!.GetValue<string>());
+        Assert.Empty(buffered["candidates"]![0]!["content"]!["parts"]!.AsArray());
+
+        var relay = new GeminiInteractionResponse();
+        Assert.Null(relay.Accept(Object("""
+            {"event_type":"step.start","index":0,"step":{"type":"function_call","id":"pending","name":"read","arguments":{}}}
+            """)));
+        var streamed = relay.Accept(new JsonObject
+        {
+            ["event_type"] = "interaction.completed",
+            ["interaction"] = terminal.DeepClone(),
+        });
+        Assert.Equal("OTHER", streamed!["candidates"]![0]!["finishReason"]!.GetValue<string>());
+        Assert.Null(streamed["candidates"]![0]!["content"]);
+        Assert.DoesNotContain("continuation_token", streamed.ToJsonString());
+        Assert.True(relay.Completed);
+    }
+
+    [Fact]
     public void Gemini_Normalizes_Schema_Types_Without_Editing_Examples_Or_Defaults()
     {
         var request = Object("""

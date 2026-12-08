@@ -8,8 +8,8 @@ namespace CopilotBridge.Cli.Models.Anthropic.Request;
 /// <summary>
 /// Mirrors <c>MessageCreateParamsBase</c> (the body of <c>POST /v1/messages</c>).
 /// Fields not present here (<c>betas</c>, <c>container</c>, <c>mcp_servers</c>,
-/// <c>output_format</c>, <c>service_tier</c>, <c>speed</c>, <c>top_k</c>,
-/// <c>top_p</c>, <c>user_profile_id</c>, <c>inference_geo</c>) are intentionally
+/// <c>output_format</c>, <c>service_tier</c>, <c>speed</c>,
+/// <c>user_profile_id</c>, <c>inference_geo</c>) are intentionally
 /// dropped from the typed body — Claude Code does not emit them and Copilot
 /// would reject several. When a NON-Anthropic client (Codex) sends such a knob,
 /// it is not dropped: it rides <see cref="ProviderExtensions"/> verbatim through
@@ -38,6 +38,14 @@ internal sealed record MessagesRequest
     public IReadOnlyList<string>? StopSequences { get; init; }
     public bool? Stream { get; init; }
     public double? Temperature { get; init; }
+
+    // Keep the native Anthropic projection stable. Translating strategies
+    // consume these client controls when the destination has an equivalent.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public double? TopP { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    public int? TopK { get; init; }
 
     /// <summary>
     /// Top-level <c>anthropic_beta</c> sometimes sent in the body (Claude Code
