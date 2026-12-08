@@ -24,12 +24,15 @@ internal sealed record ConfigPlan(
     string TargetPath,
     string NewContent,
     string? OriginalContent,
-    IReadOnlyList<string> Summary)
+    IReadOnlyList<string> Summary,
+    ConfigPlan? Companion = null)
 {
     /// <summary>True when the target file already exists with identical content —
     /// applying is a no-op and needs no write or backup.</summary>
-    public bool IsNoOp => OriginalContent is not null &&
-        string.Equals(OriginalContent, NewContent, System.StringComparison.Ordinal);
+    public bool IsNoOp => !HasContentChanges && Companion is null or { IsNoOp: true };
+
+    internal bool HasContentChanges => OriginalContent is null
+        || !string.Equals(OriginalContent, NewContent, System.StringComparison.Ordinal);
 
     /// <summary>True when the target file does not yet exist.</summary>
     public bool IsNew => OriginalContent is null;

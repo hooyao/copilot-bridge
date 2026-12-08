@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using CopilotBridge.Cli.Auth;
 using CopilotBridge.Cli.Copilot;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CopilotBridge.Playground;
 
@@ -22,11 +23,24 @@ internal sealed class PlaygroundClient : IDisposable
     private readonly AuthService _auth;
     private readonly CopilotHeaderFactory _headers;
 
-    public PlaygroundClient()
+    public PlaygroundClient(string? credentialDirectory = null)
     {
         _http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("copilot-playground/0.1");
-        _auth = new AuthService(new SingleClientHttpClientFactory(_http));
+        var factory = new SingleClientHttpClientFactory(_http);
+        if (credentialDirectory is null)
+        {
+            _auth = new AuthService(factory);
+        }
+        else
+        {
+            var protector = new WindowsDpapiTokenProtector(Encoding.UTF8.GetBytes("copilot-bridge.github_token.v1"));
+            var store = new CredentialStore(credentialDirectory, protector);
+            var credentials = new CredentialService(factory, store, TimeProvider.System,
+                NullLogger<CredentialService>.Instance);
+            _auth = new AuthService(factory, credentials, TimeProvider.System,
+                NullLoggerFactory.Instance, enableBackgroundRefresh: false, ownsCredentialService: true);
+        }
         _headers = new CopilotHeaderFactory();
     }
 

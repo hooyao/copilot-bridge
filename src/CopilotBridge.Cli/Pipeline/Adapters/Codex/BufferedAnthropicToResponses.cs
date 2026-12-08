@@ -162,12 +162,14 @@ internal static class BufferedAnthropicToResponses
         var input = 0L;
         var output = 0L;
         var cached = 0L;
+        var reasoning = 0L;
         if (root.TryGetProperty("usage", out var usage)
             && usage.ValueKind == JsonValueKind.Object)
         {
             input = ReadNonNegativeInt64(usage, "input_tokens");
             output = ReadNonNegativeInt64(usage, "output_tokens");
             cached = ReadNonNegativeInt64(usage, "cache_read_input_tokens");
+            reasoning = ReadNonNegativeInt64(usage, "reasoning_output_tokens");
         }
 
         writer.WritePropertyName("usage");
@@ -180,7 +182,7 @@ internal static class BufferedAnthropicToResponses
         writer.WriteNumber("output_tokens", output);
         writer.WritePropertyName("output_tokens_details");
         writer.WriteStartObject();
-        writer.WriteNumber("reasoning_tokens", 0);
+        writer.WriteNumber("reasoning_tokens", reasoning);
         writer.WriteEndObject();
         writer.WriteNumber("total_tokens", input + output);
         writer.WriteEndObject();

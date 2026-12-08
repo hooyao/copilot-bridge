@@ -4,15 +4,15 @@
 [![Release](https://github.com/hooyao/copilot-bridge/actions/workflows/release.yml/badge.svg?event=push)](https://github.com/hooyao/copilot-bridge/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/hooyao/copilot-bridge)](https://github.com/hooyao/copilot-bridge/releases/latest)
 
-Use your **GitHub Copilot** subscription as the model backend for **Claude Code**
-and **Codex** (Gemini CLI is on the roadmap). copilot-bridge is a small reverse
-proxy that exposes Copilot's LLM API under a vendor-neutral URL per client, so
-each CLI talks to the bridge as if it were talking to its native provider.
+Use your **GitHub Copilot** subscription as the model backend for **Claude Code**,
+**Codex**, **Gemini CLI**, **Antigravity CLI**, and **Pi**. copilot-bridge exposes
+the API format that each client expects at its own URL.
 
 ```
-Claude Code (Anthropic shape) ──► /cc/v1/messages       ┐
-Codex       (Responses shape) ──► /codex/responses       ├─► copilot-bridge ─► GitHub Copilot
-Gemini CLI  (Gemini shape)    ──► /gemini/v1/...  (soon)  ┘
+Claude Code     ──► /cc/v1/messages          ┐
+Codex           ──► /codex/responses         ├─► copilot-bridge ─► GitHub Copilot
+Gemini CLI, agy ──► /gemini/v1beta/models/... ┤
+Pi              ──► /pi/v1/chat/completions   ┘
 ```
 
 The OpenAI Images API is available at `POST /v1/images/generations` and
@@ -331,6 +331,85 @@ fresh task after changing it; old ciphertext cannot be recovered. The bridge als
 surfaces the confirmed decryption error and its machine code when Copilot puts
 them after an empty failed SSE terminal.
 
+## Point Gemini CLI or Antigravity CLI at the bridge
+
+Start the bridge, then configure the terminal client you use.
+
+```powershell
+copilot-bridge config gemini-cli
+copilot-bridge config antigravity
+```
+
+Run the launcher command printed by the configuration command and append
+`--model gemini-4-neon`. For example, on Windows with the default Gemini CLI
+config directory:
+
+```powershell
+pwsh -File "$env:USERPROFILE/.gemini/copilot-bridge.ps1" --model gemini-4-neon
+```
+
+The launcher supplies the local Gemini API endpoint and placeholder key for
+the client process. `config gemini-cli` selects Gemini API key authentication
+in Gemini CLI's user settings. The Antigravity launcher selects the Gemini
+provider via the CLI's session settings. Use `--port` to override the bridge's
+configured port and `--dry-run` to preview the edits. `config status` shows
+connection drift. Google exposes the custom endpoint in Antigravity CLI
+(`agy`). [Antigravity model configuration](https://antigravity.google/docs/models/)
+
+For Claude Code and Codex, use their standard bridge configurations and
+select Neon by its exact ID.
+
+```powershell
+claude --model gemini-4-neon
+codex --model gemini-4-neon -c 'model_reasoning_effort="low"'
+```
+
+The verified Neon paths support text and local tools. The tested Codex catalog
+has no official Neon picker entry, so use the explicit model parameter.
+[Neon protocol and client verification](docs/gemini-neon-verification.md)
+
+## Point Pi at the bridge
+
+Add this provider to the `providers` object in Pi's `models.json` (normally
+`~/.pi/agent/models.json`). Start the bridge and select
+`copilot-bridge-neon/gemini-4-neon` in Pi. Change the URL port if the bridge uses
+a port other than 8765.
+
+```json
+{
+  "providers": {
+    "copilot-bridge-neon": {
+      "baseUrl": "http://localhost:8765/pi/v1",
+      "api": "openai-completions",
+      "apiKey": "copilot-bridge-local",
+      "models": [
+        {
+          "id": "gemini-4-neon",
+          "name": "Gemini 4 Neon",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 1048576,
+          "maxTokens": 65536,
+          "compat": {
+            "maxTokensField": "max_tokens",
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": true
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+```powershell
+pi --model copilot-bridge-neon/gemini-4-neon --thinking low
+```
+
+The bridge authorizes Copilot requests with its own stored GitHub login.
+Use one of the measured Neon reasoning efforts: `low`, `medium`, `high`, or `xhigh`.
+
 ## Configuration (`appsettings.json`)
 
 The file next to the executable. Everything below has a sensible default — you
@@ -432,6 +511,12 @@ defaults, source links, phase composition, and diagnostic guidance:
 
 The bridge forwards whatever Copilot's API accepts — a curated subset of the
 native Anthropic surface. A few things differ from a paid Anthropic/OpenAI plan:
+
+- **Native Claude model support is currently unverified.** The project's
+  GitHub Copilot test account no longer has access to Claude models, so we
+  currently cannot run the live Claude-to-Claude regression. Claude Code
+  using `gemini-4-neon` passed its live tool-use test.
+  [Verification report](docs/gemini-neon-verification.md)
 
 - **Claude Code's built-in WebSearch doesn't work.** It relies on Anthropic's
   server-side search, which Copilot exposes on no model; the bridge returns a
@@ -670,7 +755,7 @@ Enterprise administrators must explicitly enable the new-model policy during rol
 | ✅ M1 | Claude Code → Copilot Anthropic; identity adapters; full preprocessing pipeline |
 | ✅ M2 | Cross-platform publish (win-x64, win-arm64, linux-x64, osx-arm64) |
 | ✅ M3 | Codex (Responses shape) → `/codex/responses`; T1–T4 translators through the shared IR; command-auth `/codex/models` discovery with safe large-context limits; live `codex.exe` end-to-end |
-| M4 | Gemini CLI client + IR↔Gemini translators |
+| ✅ M4 | Gemini 4 Neon on native Gemini Developer API, Anthropic Messages, Codex Responses, and Pi Chat Completions client routes |
 
 ## References
 

@@ -1,0 +1,254 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Copilot;
+using CopilotBridge.Cli.Hosting;
+using CopilotBridge.Cli.Hosting.Options;
+using CopilotBridge.Cli.Models;
+using CopilotBridge.Cli.Models.Anthropic.Request;
+using CopilotBridge.Cli.Pipeline;
+using CopilotBridge.Cli.Pipeline.Adapters.ClaudeCode;
+using CopilotBridge.Cli.Pipeline.Adapters.Codex;
+using CopilotBridge.Cli.Pipeline.Adapters.Gemini;
+using CopilotBridge.Cli.Pipeline.Routing;
+using CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace CopilotBridge.UnitTests;
+
+public sealed class NeonProtocolTests
+{
+    [Fact]
+    public void Route_planner_recognizes_only_exact_Neon_and_honors_location_rewrites()
+    {
+        var routes = Options.Create(new RoutesConfig
+        {
+            Locations =
+            [
+                new RouteLocation
+                {
+                    When = new MatchExpression { Model = "claude-opus-5.5" },
+                    Use = new LocationUse
+                    {
+                        Model = "gemini-4-neon",
+                        EffortMap = new Dictionary<string, string> { ["max"] = "xhigh" },
+                    },
+                },
+            ],
+        });
+        var planner = new ModelRoutePlanner(new CopilotModelRegistry(), new ModelProfileCatalog(),
+            new CodexModelProfileCatalog(), routes, Options.Create(new OutboundBetaPolicyOptions()),
+            NullLogger<ModelRoutePlanner>.Instance, NullLogger<ModelRouteResolverLog>.Instance,
+            NullLogger<ProfileAdjusterLog>.Instance);
+        var direct = RouteContext("gemini-4-neon", "medium");
+        var aliased = RouteContext("claude-opus-5-5", "max");
+
+        Assert.Equal("/chat/completions", planner.Plan(direct).Endpoint);
+        Assert.Equal("claude-opus-5.5", CopilotModelRegistry.Normalize(aliased.Request.Body.Model));
+        Assert.Equal("claude-opus-5.5", Assert.Single(routes.Value.Locations).When.Model);
+        Assert.Equal("gemini-4-neon", planner.Plan(aliased).ModelId);
+        Assert.Equal("xhigh", aliased.Request.Body.OutputConfig!.Effort);
+        Assert.Throws<UnknownModelException>(() => planner.Plan(RouteContext("gemini-4-neon-preview", "low")));
+        Assert.Equal("/responses", planner.Plan(RouteContext("gpt-6.2-sol", "low")).Endpoint);
+    }
+
+    [Fact]
+    public void Google_function_history_preserves_signature_and_correlates_parallel_results()
+    {
+        var request = Object("""
+            {
+              "contents": [
+                {"role":"user","parts":[{"text":"Read A and B."}]},
+                {"role":"model","parts":[
+                  {"thoughtSignature":"opaque","functionCall":{"id":"call_a","name":"read","args":{"Path":"A"}}},
+                  {"functionCall":{"id":"call_b","name":"read","args":{"Path":"B"}}}
+                ]},
+                {"role":"model","parts":[
+                  {"functionResponse":{"id":"call_a","name":"read","response":{"output":"first"}}},
+                  {"functionResponse":{"id":"call_b","name":"read","response":{"output":"second"}}}
+                ]}
+              ]
+            }
+            """);
+
+        var interaction = GeminiInteractionRequest.Build(request, stream: true);
+
+        Assert.False(interaction["store"]!.GetValue<bool>());
+        var history = interaction["input"]!.AsArray();
+        Assert.Equal(new[] { "user_input", "thought", "function_call", "function_call", "function_result", "function_result" },
+            history.Select(step => step!["type"]!.GetValue<string>()));
+        Assert.Equal("opaque", history[1]!["signature"]!.GetValue<string>());
+        Assert.Equal("A", history[2]!["arguments"]!["Path"]!.GetValue<string>());
+        Assert.Equal("call_a", history[4]!["call_id"]!.GetValue<string>());
+        Assert.Equal("call_b", history[5]!["call_id"]!.GetValue<string>());
+
+        request["contents"]![2]!["parts"]![0]!["functionResponse"]!["id"] = "foreign";
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+    }
+
+    [Fact]
+    public void Interactions_stream_flushes_a_complete_signed_call_and_one_usage_update()
+    {
+        var relay = new GeminiInteractionResponse();
+        var data = new[]
+        {
+            """{"event_type":"interaction.created","interaction":{"id":"turn_1"}}""",
+            """{"event_type":"step.start","index":0,"step":{"type":"thought"}}""",
+            """{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"opaque"}}""",
+            """{"event_type":"step.stop","index":0}""",
+            """{"event_type":"step.start","index":1,"step":{"type":"function_call","id":"call_read","name":"read","arguments":{}}}""",
+            """{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"{\"Path\":"}}""",
+            """{"event_type":"step.delta","index":1,"delta":{"type":"arguments_delta","arguments":"\"A\"}"}}""",
+            """{"event_type":"step.stop","index":1}""",
+            """{"event_type":"interaction.completed","interaction":{"status":"requires_action","usage":{"total_input_tokens":13,"total_output_tokens":8,"total_thought_tokens":3,"total_tokens":24}}}""",
+        };
+
+        var results = data.Select(frame => relay.Accept(Object(frame))).OfType<JsonObject>().ToArray();
+
+        Assert.Equal(2, results.Length);
+        var part = results[0]["candidates"]![0]!["content"]!["parts"]![0]!;
+        Assert.Equal("opaque", part["thoughtSignature"]!.GetValue<string>());
+        Assert.Equal("call_read", part["functionCall"]!["id"]!.GetValue<string>());
+        Assert.Equal("A", part["functionCall"]!["args"]!["Path"]!.GetValue<string>());
+        Assert.Equal("STOP", results[1]["candidates"]![0]!["finishReason"]!.GetValue<string>());
+        Assert.Equal(24, results[1]["usageMetadata"]!["totalTokenCount"]!.GetValue<long>());
+        Assert.True(relay.Completed);
+    }
+
+    [Fact]
+    public void An_incomplete_Interactions_response_cannot_finish_with_an_open_step()
+    {
+        var relay = new GeminiInteractionResponse();
+        _ = relay.Accept(Object("""{"event_type":"step.start","index":0,"step":{"type":"model_output"}}"""));
+        Assert.Throws<UpstreamResponseFailedException>(() => relay.Accept(
+            Object("""{"event_type":"interaction.completed","interaction":{"status":"completed"}}""")));
+        Assert.False(relay.Completed);
+    }
+
+    [Fact]
+    public async Task Codex_desktop_grammar_and_namespace_survive_shared_chat_translation()
+    {
+        var request = JsonSerializer.Deserialize("""
+            {
+              "model":"gemini-4-neon","stream":true,"reasoning":{"effort":"low"},
+              "input":[
+                {"type":"additional_tools","id":"available","role":"developer","tools":[
+                  {"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec","description":"Execute code","format":{"type":"text"}}]},
+                  {"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"list_agents","parameters":{"type":"object"}}]}
+                ]},
+                {"type":"message","role":"user","content":[{"type":"input_text","text":"Read this file."}]},
+                {"type":"custom_tool_call","call_id":"call_previous","id":"ctc_previous","namespace":"functions","name":"exec","input":"console.log(17);"},
+                {"type":"custom_tool_call_output","call_id":"call_previous","output":"17"}
+              ]
+            }
+            """, JsonContext.Default.ResponsesRequest)!;
+        var ir = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request, new Dictionary<string, string>(), CancellationToken.None);
+        var result = ChatRequestBuilder.Build(ir, codex: true);
+        var tools = result.Body["tools"]!.AsArray();
+        var history = result.Body["messages"]!.AsArray();
+        var priorCall = history[1]!["tool_calls"]![0]!;
+        var alias = priorCall["function"]!["name"]!.GetValue<string>();
+        Assert.Equal(tools[0]!["function"]!["name"]!.GetValue<string>(), alias);
+        Assert.Equal("console.log(17);", Object(priorCall["function"]!["arguments"]!.GetValue<string>())["input"]!.GetValue<string>());
+        Assert.Equal("call_previous", history[2]!["tool_call_id"]!.GetValue<string>());
+
+        var converter = new ChatResponse("gemini-4-neon", result.Tools, codex: true);
+        var frame = Object("""
+            {"id":"turn","choices":[{"index":0,"finish_reason":"tool_calls",
+               "delta":{"tool_calls":[{"index":0,"id":"call_new","function":{"name":"placeholder","arguments":"{\"input\":\"console.log(23);\"}"}}]}}],
+               "usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":25},"completion_tokens":20,"reasoning_tokens":7}}
+            """);
+        frame["choices"]![0]!["delta"]!["tool_calls"]![0]!["function"]!["name"] = alias;
+        var events = converter.Accept(frame.ToJsonString()).Concat(converter.Accept("[DONE]")).ToArray();
+        var toolStart = Object(Assert.Single(events, e => e.EventType == "content_block_start").Data)["content_block"]!;
+        Assert.Equal("functions", toolStart["bridge_tool_namespace"]!.GetValue<string>());
+        Assert.True(toolStart["bridge_input_is_grammar_text"]!.GetValue<bool>());
+        Assert.Equal("console.log(23);", Object(Assert.Single(events, e => e.EventType == "content_block_delta").Data)
+            ["delta"]!["partial_json"]!.GetValue<string>());
+        var usage = Object(Assert.Single(events, e => e.EventType == "message_delta").Data)["usage"]!;
+        Assert.Equal(100, usage["input_tokens"]!.GetValue<long>());
+        Assert.Equal(25, usage["cache_read_input_tokens"]!.GetValue<long>());
+        Assert.Equal(7, usage["reasoning_output_tokens"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task Buffered_Chat_content_and_usage_reach_both_client_edges()
+    {
+        var upstream = Object("""
+            {"id":"turn","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"Exact text"}}],
+             "usage":{"prompt_tokens":126,"prompt_tokens_details":{"cached_tokens":25},"completion_tokens":20,"reasoning_tokens":7}}
+            """);
+        var catalog = ChatToolCatalog.Build(new MessagesRequest { Model = "gemini-4-neon", Messages = [] }, default, false);
+        var claudeIr = new ChatResponse("gemini-4-neon", catalog, codex: false).ConvertBuffered(upstream);
+        var codexIr = new ChatResponse("gemini-4-neon", catalog, codex: true).ConvertBuffered(upstream);
+        var claudeAdapter = new ClaudeCodeOutboundAdapter(NullLogger<ClaudeCodeOutboundAdapter>.Instance);
+        var claude = Object(Encoding.UTF8.GetString(await claudeAdapter.AdaptBufferedAsync(
+            Encoding.UTF8.GetBytes(claudeIr.ToJsonString()), CancellationToken.None)));
+        var codex = Object(Encoding.UTF8.GetString(BufferedAnthropicToResponses.TryTranslate(
+            Encoding.UTF8.GetBytes(codexIr.ToJsonString()))!));
+
+        Assert.Equal("Exact text", claude["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal("Exact text", codex["output"]![0]!["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(101, claude["usage"]!["input_tokens"]!.GetValue<long>());
+        Assert.Equal(25, claude["usage"]!["cache_read_input_tokens"]!.GetValue<long>());
+        Assert.Equal(126, codex["usage"]!["input_tokens"]!.GetValue<long>());
+        Assert.Equal(7, codex["usage"]!["output_tokens_details"]!["reasoning_tokens"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public void Indexed_Chat_calls_order_interleaved_text_and_usage_until_the_terminal_marker()
+    {
+        var request = new MessagesRequest
+        {
+            Model = "gemini-4-neon",
+            Messages = [],
+            Tools = [new Tool { Name = "read" }, new Tool { Name = "write" }],
+        };
+        var catalog = ChatToolCatalog.Build(request, default, false);
+        var translator = new ChatResponse(request.Model, catalog, codex: false);
+        var chunks = new[]
+        {
+            """{"id":"turn","choices":[{"index":0,"delta":{"content":"Before."}}],"usage":{"prompt_tokens":10,"completion_tokens":1}}""",
+            """{"id":"turn","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"read","arguments":"{\"path\":"}}]}}]}""",
+            """{"id":"turn","choices":[{"index":0,"delta":{"content":"Between."}}]}""",
+            """{"id":"turn","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"write","arguments":"{}"}},{"index":0,"function":{"arguments":"\"A\"}"}}]},"finish_reason":"tool_calls"}]}""",
+            """{"id":"turn","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":3}}""",
+        };
+        var intermediate = chunks.SelectMany(translator.Accept).ToArray();
+        Assert.DoesNotContain(intermediate, frame => frame.EventType == "message_stop");
+        Assert.False(translator.Completed);
+        var events = intermediate.Concat(translator.Accept("[DONE]")).ToArray();
+        var blocks = events.Where(frame => frame.EventType == "content_block_start")
+            .Select(frame => Object(frame.Data)["content_block"]!).ToArray();
+        Assert.Equal(new[] { "text", "tool_use", "text", "tool_use" },
+            blocks.Select(block => block["type"]!.GetValue<string>()));
+        Assert.Equal("call_a", blocks[1]["id"]!.GetValue<string>());
+        Assert.Equal("call_b", blocks[3]["id"]!.GetValue<string>());
+        var usage = Object(Assert.Single(events, frame => frame.EventType == "message_delta").Data)["usage"]!;
+        Assert.Equal(20, usage["input_tokens"]!.GetValue<long>());
+        Assert.Equal(3, usage["output_tokens"]!.GetValue<long>());
+        Assert.True(translator.Completed);
+        Assert.Throws<UpstreamResponseFailedException>(() =>
+            new ChatResponse(request.Model, catalog, false).Accept("[DONE]").ToArray());
+    }
+
+    private static JsonObject Object(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static BridgeContext<MessagesRequest> RouteContext(string model, string effort) => new()
+    {
+        Request = new BridgeRequest<MessagesRequest>
+        {
+            Method = "POST", Path = "/cc/v1/messages",
+            Body = new MessagesRequest
+            {
+                Model = model,
+                Messages = [],
+                OutputConfig = new OutputConfig { Effort = effort },
+            },
+        },
+        Response = new BridgeResponse(),
+    };
+}

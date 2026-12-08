@@ -1,0 +1,256 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Models.Anthropic.Request;
+
+namespace CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
+
+internal static class ChatRequestBuilder
+{
+    public static (JsonObject Body, ChatToolCatalog Tools, string? Effort) Build(
+        MessagesRequest request, bool codex)
+    {
+        var bag = ChatToolCatalog.ReadOpenAi(request.ProviderExtensions);
+        var tools = ChatToolCatalog.Build(request, bag, codex);
+        var messages = BuildMessages(request, bag, tools);
+        var result = new JsonObject
+        {
+            ["model"] = request.Model,
+            ["messages"] = messages,
+            ["stream"] = request.Stream == true,
+        };
+        if (request.Stream == true)
+            result["stream_options"] = new JsonObject { ["include_usage"] = true };
+        if (request.MaxTokens > 0) result["max_tokens"] = request.MaxTokens;
+        if (request.Temperature is { } temperature) result["temperature"] = temperature;
+        if (request.StopSequences is { Count: > 0 } stop)
+            result["stop"] = new JsonArray(stop.Select(value => (JsonNode?)value).ToArray());
+
+        if (tools.Definitions.Count > 0)
+            result["tools"] = tools.Definitions;
+        if (ToolChoice(request.ToolChoice, ChatToolCatalog.Get(bag, "tool_choice")) is { } choice)
+            result["tool_choice"] = choice;
+        if (ChatToolCatalog.Get(bag, "parallel_tool_calls") is { ValueKind: JsonValueKind.True or JsonValueKind.False } parallel
+            && tools.Definitions.Count > 0)
+            result["parallel_tool_calls"] = parallel.GetBoolean();
+
+        var effort = request.OutputConfig?.Effort?.ToLowerInvariant();
+        if (effort is not null)
+        {
+            if (effort is not ("low" or "medium" or "high" or "xhigh"))
+                throw new ChatRequestException("Gemini 4 Neon reasoning effort must be low, medium, high, or xhigh.");
+            result["reasoning_effort"] = effort;
+        }
+        return (result, tools, effort);
+    }
+
+    private static JsonArray BuildMessages(
+        MessagesRequest request, JsonElement bag, ChatToolCatalog tools)
+    {
+        var history = new ChatHistory(tools);
+        foreach (var part in request.System ?? [])
+        {
+            var origin = ChatToolCatalog.ReadOpenAi(part.ProviderExtensions);
+            if (ChatToolCatalog.Get(origin, "responses_system_group").ValueKind == JsonValueKind.Undefined)
+                history.AppendText("system", part.Text);
+        }
+        var ordered = ReadOrderedItems(bag);
+        for (var i = 0; i <= request.Messages.Count; i++)
+        {
+            if (ordered.TryGetValue(i, out var atPosition))
+            {
+                foreach (var item in atPosition)
+                    ApplyOrderedItem(history, item);
+            }
+            if (i == request.Messages.Count) break;
+            var message = request.Messages[i];
+            foreach (var block in message.Content)
+            {
+                switch (block)
+                {
+                    case TextBlockParam text:
+                        history.AppendText(message.Role, text.Text);
+                        break;
+                    case ToolUseBlockParam call when message.Role == Role.Assistant:
+                        history.AppendCall(call);
+                        break;
+                    case ToolResultBlockParam output when message.Role == Role.User:
+                        history.AppendResult(output.ToolUseId, ReadResult(output.Content));
+                        break;
+                    case ThinkingBlockParam or RedactedThinkingBlockParam:
+                        // Reasoning data from other protocols cannot be replayed on Chat.
+                        break;
+                    default:
+                        throw new ChatRequestException("Neon Chat Completions supports text and local tool history.");
+                }
+            }
+        }
+        return history.Messages;
+    }
+
+    private static Dictionary<int, List<JsonElement>> ReadOrderedItems(JsonElement bag)
+    {
+        var grouped = new Dictionary<int, List<JsonElement>>();
+        if (ChatToolCatalog.Get(bag, "passthrough_items").ValueKind != JsonValueKind.Array)
+            return grouped;
+        foreach (var value in ChatToolCatalog.Get(bag, "passthrough_items").EnumerateArray())
+        {
+            if (!ChatToolCatalog.Get(value, "after").TryGetInt32(out var at))
+                throw new ChatRequestException("Codex history has an invalid input position.");
+            if (!grouped.TryGetValue(at, out var items))
+            {
+                items = new List<JsonElement>();
+                grouped.Add(at, items);
+            }
+            items.Add(ChatToolCatalog.Get(value, "raw"));
+        }
+        return grouped;
+    }
+
+    private static void ApplyOrderedItem(ChatHistory history, JsonElement item)
+    {
+        var kind = ChatToolCatalog.ReadString(item, "type");
+        switch (kind)
+        {
+            case "additional_tools":
+                // This declaration is represented in the request's Chat tool list.
+                return;
+            case "message" when ChatToolCatalog.ReadString(item, "role") is "developer" or "system":
+                var parts = ChatToolCatalog.Get(item, "content");
+                if (parts.ValueKind != JsonValueKind.Array)
+                    throw new ChatRequestException("Codex system content must contain text parts.");
+                foreach (var part in parts.EnumerateArray())
+                    history.AppendText("system", ChatToolCatalog.ReadString(part, "text")
+                        ?? throw new ChatRequestException("Codex system content must contain text parts."));
+                return;
+            case "custom_tool_call":
+                history.AppendCall(
+                    new ChatTool(Required(item, "name"), ChatToolCatalog.ReadString(item, "namespace"), true),
+                    Required(item, "call_id"),
+                    GrammarArgument(Required(item, "input")));
+                return;
+            case "custom_tool_call_output":
+                history.AppendResult(Required(item, "call_id"), ReadResult(ChatToolCatalog.Get(item, "output")));
+                return;
+            default:
+                throw new ChatRequestException($"Neon cannot translate Codex input item '{kind ?? "missing"}'.");
+        }
+    }
+
+    private static string ReadResult(JsonElement? payload)
+    {
+        if (payload is null || payload.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return "";
+        var content = payload.Value;
+        if (content.ValueKind == JsonValueKind.String) return content.GetString() ?? "";
+        if (content.ValueKind == JsonValueKind.Array)
+        {
+            return string.Join("\n", content.EnumerateArray().Select(part =>
+                ChatToolCatalog.ReadString(part, "type") is "text" or "input_text" or "output_text"
+                && ChatToolCatalog.ReadString(part, "text") is { } text
+                    ? text : throw new ChatRequestException("Neon tool results must contain supported text content.")));
+        }
+        return content.GetRawText();
+    }
+
+    private static string Required(JsonElement item, string field) =>
+        ChatToolCatalog.ReadString(item, field)
+        ?? throw new ChatRequestException($"Codex custom tool history is missing '{field}'.");
+
+    private static string GrammarArgument(string? text) => new JsonObject { ["input"] = text }.ToJsonString();
+
+    private static JsonNode? ToolChoice(ToolChoice? claude, JsonElement codex)
+    {
+        if (claude is not null)
+        {
+            return claude switch
+            {
+                ToolChoiceAuto => JsonValue.Create("auto"),
+                ToolChoiceAny => JsonValue.Create("required"),
+                ToolChoiceNone => JsonValue.Create("none"),
+                ToolChoiceTool selected => ForcedTool(new ChatTool(selected.Name, null, false)),
+                _ => throw new ChatRequestException("Unsupported Claude Code tool choice."),
+            };
+        }
+        if (codex.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return null;
+        if (codex.ValueKind == JsonValueKind.String && codex.GetString() is "auto" or "none" or "required")
+            return JsonValue.Create(codex.GetString());
+        if (ChatToolCatalog.ReadString(codex, "type") is "function" or "custom"
+            && ChatToolCatalog.ReadString(codex, "name") is { } name)
+            return ForcedTool(new ChatTool(name, ChatToolCatalog.ReadString(codex, "namespace"), false));
+        throw new ChatRequestException("Neon cannot run the requested Codex tool choice.");
+    }
+
+    private static JsonObject ForcedTool(ChatTool tool) => new()
+    {
+        ["type"] = "function",
+        ["function"] = new JsonObject { ["name"] = tool.Alias },
+    };
+
+    private sealed class ChatHistory(ChatToolCatalog catalog)
+    {
+        private readonly HashSet<string> _unmatchedCalls = new(StringComparer.Ordinal);
+        private JsonObject? _current;
+        private string? _previousRole;
+        public JsonArray Messages { get; } = new();
+
+        public void AppendText(string role, string text)
+        {
+            if (role is not ("system" or "assistant" or "user"))
+                throw new ChatRequestException($"Unsupported message role '{role}'.");
+            var item = StartOrContinue(role);
+            item["content"] = item["content"] is JsonValue current
+                ? current.GetValue<string>() + "\n" + text : text;
+        }
+
+        public void AppendCall(ToolUseBlockParam call)
+        {
+            var tool = catalog.ResolveHistory(call);
+            var arguments = tool.Grammar
+                ? GrammarArgument(call.Input.ValueKind == JsonValueKind.String
+                    ? call.Input.GetString() : call.Input.GetRawText())
+                : call.Input.GetRawText();
+            AppendCall(tool, call.Id, arguments);
+        }
+
+        public void AppendCall(ChatTool tool, string id, string arguments)
+        {
+            if (!_unmatchedCalls.Add(id))
+                throw new ChatRequestException("Neon conversation contains a duplicate tool call ID.");
+            var item = StartOrContinue("assistant");
+            if (item["tool_calls"] is not JsonArray calls)
+            {
+                calls = new JsonArray();
+                item["tool_calls"] = calls;
+            }
+            calls.Add((JsonNode)new JsonObject
+            {
+                ["id"] = id,
+                ["type"] = "function",
+                ["function"] = new JsonObject { ["name"] = tool.Alias, ["arguments"] = arguments },
+            });
+        }
+
+        public void AppendResult(string callId, string output)
+        {
+            if (!_unmatchedCalls.Remove(callId))
+                throw new ChatRequestException("Tool result has no matching call in the Neon conversation.");
+            _current = null;
+            _previousRole = null;
+            Messages.Add((JsonNode)new JsonObject
+            {
+                ["role"] = "tool",
+                ["tool_call_id"] = callId,
+                ["content"] = output,
+            });
+        }
+
+        private JsonObject StartOrContinue(string role)
+        {
+            if (_current is not null && _previousRole == role)
+                return _current;
+            _previousRole = role;
+            _current = new JsonObject { ["role"] = role, ["content"] = null };
+            Messages.Add((JsonNode)_current);
+            return _current;
+        }
+    }
+}

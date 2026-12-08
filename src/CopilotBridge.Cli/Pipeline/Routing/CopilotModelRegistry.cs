@@ -79,10 +79,8 @@ internal sealed class CopilotModelRegistry : IModelRegistry
         }
 
         // GPT / o-series / Gemini all served by Copilot via the OpenAI Chat shape.
-        // The actual backend strategy isn't implemented (no /chat/completions
-        // strategy ships), so these recognize the prefix but fail at the strategy
-        // registry with a clear "no handler" error rather than silently falling
-        // through.
+        // Only the exact verified Neon model has an active Chat Completions
+        // strategy. The planner rejects unprofiled models from other families.
         if (normalized.StartsWith("gpt-",  StringComparison.OrdinalIgnoreCase)
          || normalized.StartsWith("o3-",   StringComparison.OrdinalIgnoreCase)
          || normalized.StartsWith("o4-",   StringComparison.OrdinalIgnoreCase)

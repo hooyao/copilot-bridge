@@ -226,6 +226,43 @@ public class CopilotClientRetryTests
     }
 
     [Theory]
+    [InlineData("/chat/completions")]
+    [InlineData("/interactions")]
+    public async Task Neon_generation_replays_the_original_body_at_the_same_path_with_the_refreshed_lease(
+        string endpoint)
+    {
+        var rejectedContent = new DisposalTrackingContent();
+        var handler = new CapturingScriptedHandler([
+            _ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = rejectedContent },
+            _ => new HttpResponseMessage(HttpStatusCode.OK),
+        ]);
+        var auth = new RotatingAuth();
+        ICopilotChatClient client = BuildClient(handler, maxRetries: 0, auth: auth);
+        var body = "{ \"model\": \"gemini-4-neon\", \"stream\": true }"u8.ToArray();
+
+        using var response = endpoint == "/interactions"
+            ? await client.PostInteractionsAsync(body)
+            : await client.PostChatCompletionsAsync(body);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, auth.RejectionCount);
+        Assert.Collection(handler.Requests,
+            first =>
+            {
+                Assert.Equal("https://api.old.test" + endpoint, first.Uri.AbsoluteUri);
+                Assert.Equal("Bearer old-copilot-token", first.Authorization);
+                Assert.Equal(body, first.Body);
+            },
+            replay =>
+            {
+                Assert.Equal("https://api.new.test" + endpoint, replay.Uri.AbsoluteUri);
+                Assert.Equal("Bearer new-copilot-token", replay.Authorization);
+                Assert.Equal(body, replay.Body);
+            });
+        Assert.True(rejectedContent.Disposed);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
     public async Task PostMessages_FirstAuthRejection_PreservesBetaOverridesAndBodyOnReplay(
