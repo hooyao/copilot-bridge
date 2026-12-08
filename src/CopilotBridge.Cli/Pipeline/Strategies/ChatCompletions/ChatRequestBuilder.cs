@@ -10,6 +10,11 @@ internal static class ChatRequestBuilder
         MessagesRequest request, bool codex)
     {
         var bag = ChatToolCatalog.ReadOpenAi(request.ProviderExtensions);
+        var format = ChatToolCatalog.Get(ChatToolCatalog.Get(bag, "text"), "format");
+        if (request.OutputConfig?.Format is not null
+            || (format.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+                && ChatToolCatalog.ReadString(format, "type") != "text"))
+            throw new ChatRequestException("Neon Chat Completions does not support structured output formats.");
         var tools = ChatToolCatalog.Build(request, bag, codex);
         var messages = BuildMessages(request, bag, tools);
         var result = new JsonObject
@@ -29,9 +34,20 @@ internal static class ChatRequestBuilder
             result["tools"] = tools.Definitions;
         if (ToolChoice(request.ToolChoice, ChatToolCatalog.Get(bag, "tool_choice")) is { } choice)
             result["tool_choice"] = choice;
-        if (ChatToolCatalog.Get(bag, "parallel_tool_calls") is { ValueKind: JsonValueKind.True or JsonValueKind.False } parallel
-            && tools.Definitions.Count > 0)
-            result["parallel_tool_calls"] = parallel.GetBoolean();
+        var disableParallel = request.ToolChoice switch
+        {
+            ToolChoiceAuto auto => auto.DisableParallelToolUse,
+            ToolChoiceAny any => any.DisableParallelToolUse,
+            ToolChoiceTool selected => selected.DisableParallelToolUse,
+            _ => null,
+        };
+        if (tools.Definitions.Count > 0)
+        {
+            if (disableParallel is { } disable)
+                result["parallel_tool_calls"] = !disable;
+            else if (ChatToolCatalog.Get(bag, "parallel_tool_calls") is { ValueKind: JsonValueKind.True or JsonValueKind.False } parallel)
+                result["parallel_tool_calls"] = parallel.GetBoolean();
+        }
 
         var effort = request.OutputConfig?.Effort?.ToLowerInvariant();
         if (effort is not null)

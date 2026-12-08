@@ -5,7 +5,7 @@ using CopilotBridge.Cli.Copilot;
 
 namespace CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
 
-internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool codex)
+internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool codex, bool allowParallelTools = true)
 {
     private readonly Dictionary<int, CallFragments> _calls = new();
     private readonly List<DeferredBlock> _deferred = [];
@@ -26,6 +26,8 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
         if (ReadString(message, "content") is { Length: > 0 } text)
             content.Add((JsonNode)Text(text));
         if (message["tool_calls"] is JsonArray calls)
+        {
+            CheckParallelCalls(calls.Count);
             foreach (var raw in calls)
             {
                 var call = raw?.AsObject() ?? throw InvalidResponse();
@@ -33,6 +35,7 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
                 var (tool, input) = ReadTool(RequireString(function, "name"), RequireString(function, "arguments"));
                 content.Add((JsonNode)ToolBlock(tool, RequireString(call, "id"), input));
             }
+        }
         return Message(content, StopReason(RequireString(choice, "finish_reason")), Usage());
     }
 
@@ -42,6 +45,7 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
         if (data == "[DONE]")
         {
             if (_finish is null || _messageId is null) throw InvalidResponse();
+            CheckParallelCalls(_calls.Count);
             if (_textIndex is { } textIndex)
                 yield return BlockStop(textIndex);
             foreach (var block in _deferred)
@@ -115,6 +119,12 @@ internal sealed class ChatResponse(string model, ChatToolCatalog tools, bool cod
                     AccumulateCall(node?.AsObject() ?? throw InvalidResponse());
         }
         _finish = ReadString(selected, "finish_reason");
+    }
+
+    private void CheckParallelCalls(int count)
+    {
+        if (!allowParallelTools && count > 1)
+            throw new UpstreamResponseFailedException("parallel_neon_tool_calls_disallowed");
     }
 
     private void AccumulateCall(JsonObject source)

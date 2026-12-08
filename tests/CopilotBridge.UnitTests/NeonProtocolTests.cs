@@ -20,6 +20,74 @@ namespace CopilotBridge.UnitTests;
 
 public sealed class NeonProtocolTests
 {
+    [Theory]
+    [InlineData("toolConfig", """{"functionCallingConfig":{"mode":"NONE"}}""")]
+    [InlineData("toolConfig", """{"functionCallingConfig":{"mode":"ANY"}}""")]
+    [InlineData("toolConfig", """{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":["read"]}}""")]
+    [InlineData("generationConfig", """{"stopSequences":["end"]}""")]
+    [InlineData("generationConfig", """{"responseMimeType":"application/json"}""")]
+    [InlineData("generationConfig", """{"responseSchema":{"type":"object"}}""")]
+    [InlineData("generationConfig", """{"responseJsonSchema":{"type":"object"}}""")]
+    [InlineData("generationConfig", """{"thinkingConfig":{"thinkingBudget":32}}""")]
+    public void Explicit_unsupported_Gemini_constraints_are_rejected(string property, string value)
+    {
+        var request = Object("""{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}]}""");
+        request[property] = JsonNode.Parse(value);
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+    }
+
+    [Fact]
+    public void Gemini_accepts_neutral_tool_and_generation_defaults()
+    {
+        var request = Object("""
+            {"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}],
+             "toolConfig":{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":[]}},
+             "generationConfig":{"stopSequences":[],"responseMimeType":"text/plain","candidateCount":1}}
+            """);
+        var result = GeminiInteractionRequest.Build(request, stream: true);
+        Assert.NotNull(result["input"]);
+        Assert.Null(result["generation_config"]);
+    }
+
+    [Fact]
+    public async Task Structured_output_is_rejected_for_Claude_and_Codex_before_building_chat()
+    {
+        var claude = new MessagesRequest
+        {
+            Model = "gemini-4-neon", Messages = [], OutputConfig = new OutputConfig { Format = new JsonOutputFormat() },
+        };
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(claude, codex: false));
+        var codex = JsonSerializer.Deserialize("""
+            {"model":"gemini-4-neon","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Reply OK."}]}],
+             "text":{"format":{"type":"json_schema","name":"answer","schema":{"type":"object"}}}}
+            """, JsonContext.Default.ResponsesRequest)!;
+        var ir = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(codex, new Dictionary<string, string>(), CancellationToken.None);
+        Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(ir, codex: true));
+    }
+
+    [Fact]
+    public void Claude_parallel_tool_restriction_is_forwarded_and_enforced_at_the_response_edge()
+    {
+        var request = new MessagesRequest
+        {
+            Model = "gemini-4-neon", Messages = [], Tools = [new Tool { Name = "read" }],
+            ToolChoice = new ToolChoiceAuto { DisableParallelToolUse = true },
+        };
+        var translated = ChatRequestBuilder.Build(request, codex: false);
+        Assert.False(translated.Body["parallel_tool_calls"]!.GetValue<bool>());
+        var stream = new ChatResponse(request.Model, translated.Tools, codex: false, allowParallelTools: false);
+        var frame = """
+            {"id":"turn","choices":[{"index":0,"finish_reason":"tool_calls","delta":{"tool_calls":[
+            {"index":0,"id":"call_a","function":{"name":"read","arguments":"{}"}},
+            {"index":1,"id":"call_b","function":{"name":"read","arguments":"{}"}}]}}]}
+            """;
+        Assert.DoesNotContain(stream.Accept(frame), item => item.EventType == "content_block_start");
+        var failure = Assert.Throws<UpstreamResponseFailedException>(() => stream.Accept("[DONE]").ToArray());
+        Assert.Equal("parallel_neon_tool_calls_disallowed", failure.Code);
+        Assert.False(stream.Completed);
+    }
+
     [Fact]
     public void Route_planner_recognizes_only_exact_Neon_and_honors_location_rewrites()
     {

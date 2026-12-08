@@ -29,11 +29,13 @@ internal sealed class CopilotChatCompletionsStrategy(
         var output = context.Response;
         byte[] data;
         ChatToolCatalog tools;
+        bool allowParallelTools;
         try
         {
             var request = ChatRequestBuilder.Build(context.Request.Body, codex);
             data = JsonSerializer.SerializeToUtf8Bytes(request.Body, JsonContext.Default.JsonObject);
             tools = request.Tools;
+            allowParallelTools = request.Body["parallel_tool_calls"]?.GetValue<bool>() != false;
             output.OutboundEffortCoerced = request.Effort;
         }
         catch (ChatRequestException ex)
@@ -54,7 +56,7 @@ internal sealed class CopilotChatCompletionsStrategy(
         if (upstream.Headers.RetryAfter is { } retry)
             output.Headers["Retry-After"] = retry.ToString();
 
-        var convert = new ChatResponse(context.Request.Body.Model, tools, codex);
+        var convert = new ChatResponse(context.Request.Body.Model, tools, codex, allowParallelTools);
         if (upstream.IsSuccessStatusCode && contentType == "text/event-stream")
         {
             output.Mode = ResponseMode.Streaming;
@@ -87,7 +89,12 @@ internal sealed class CopilotChatCompletionsStrategy(
                     convert.ConvertBuffered(item), JsonContext.Default.JsonObject);
                 output.Headers["Content-Type"] = "application/json";
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or UpstreamResponseFailedException)
+            catch (UpstreamResponseFailedException ex)
+            {
+                output.BufferedUpstreamFault = ex;
+                output.BufferedBody = [];
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
             {
                 output.BufferedUpstreamFault = new UpstreamResponseFailedException("invalid_neon_chat_completion");
                 output.BufferedBody = [];
@@ -105,9 +112,10 @@ internal sealed class CopilotChatCompletionsStrategy(
             var stream = capture is null ? source : new TeeReadStream(source, capture);
             using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             await using var events = SseParser.Create(stream).EnumerateAsync(readCts.Token).GetAsyncEnumerator(readCts.Token);
-            var reader = new StreamIdleReader(events, readCts,
+            await using var reader = new StreamIdleReader(events, readCts,
                 TimeSpan.FromSeconds(timeouts.Value.StreamIdleTimeoutSeconds),
-                TimeSpan.FromSeconds(timeouts.Value.KeepAliveIntervalSeconds));
+                TimeSpan.FromSeconds(timeouts.Value.KeepAliveIntervalSeconds),
+                trackDownstreamEmissions: true);
             var started = false;
             while (true)
             {
@@ -115,15 +123,40 @@ internal sealed class CopilotChatCompletionsStrategy(
                 if (next == StreamReadOutcome.EndOfStream) break;
                 if (next == StreamReadOutcome.KeepAliveDue)
                 {
-                    if (started) yield return StreamKeepAlive.Ping();
+                    if (started)
+                    {
+                        yield return StreamKeepAlive.Ping();
+                        reader.MarkDownstreamActivity();
+                    }
                     continue;
                 }
-                started = true;
-                foreach (var output in convert.Accept(events.Current.Data))
-                    yield return output;
+                using var translated = convert.Accept(events.Current.Data).GetEnumerator();
+                while (MoveTranslatedFrame(translated))
+                {
+                    started = true;
+                    yield return translated.Current;
+                    reader.MarkDownstreamActivity();
+                }
                 if (convert.Completed) yield break;
+                if (started && reader.TryReportKeepAlive())
+                {
+                    yield return StreamKeepAlive.Ping();
+                    reader.MarkDownstreamActivity();
+                }
             }
             throw new UpstreamResponseFailedException("incomplete_neon_chat_stream");
+        }
+    }
+
+    private static bool MoveTranslatedFrame(IEnumerator<SseItem<string>> translated)
+    {
+        try
+        {
+            return translated.MoveNext();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            throw new UpstreamResponseFailedException("invalid_neon_chat_completion");
         }
     }
 

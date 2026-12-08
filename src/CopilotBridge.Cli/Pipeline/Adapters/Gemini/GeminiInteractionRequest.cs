@@ -8,6 +8,8 @@ internal static class GeminiInteractionRequest
 {
     public static JsonObject Build(JsonObject request, bool stream)
     {
+        if (request["toolConfig"] is { } toolConfig)
+            ValidateToolConfig(toolConfig.AsObject());
         var turns = request["contents"]?.AsArray()
             ?? throw new GeminiRequestException("contents must be an array.");
         var input = new JsonArray();
@@ -33,9 +35,9 @@ internal static class GeminiInteractionRequest
         }
         if (request["tools"] is JsonArray tools && tools.Count > 0)
             result["tools"] = BuildTools(tools);
-        if (request["generationConfig"] is JsonObject generation)
+        if (request["generationConfig"] is { } generation)
         {
-            var settings = BuildGenerationConfig(generation);
+            var settings = BuildGenerationConfig(generation.AsObject());
             if (settings.Count > 0) result["generation_config"] = settings;
         }
         return result;
@@ -161,29 +163,62 @@ internal static class GeminiInteractionRequest
 
     private static JsonObject BuildGenerationConfig(JsonObject generation)
     {
-        if (generation["candidateCount"]?.GetValue<int>() is > 1)
-            throw new GeminiRequestException("Neon supports one candidate per bridge request.");
         var result = new JsonObject();
-        Copy(generation, result, "maxOutputTokens", "max_output_tokens");
-        Copy(generation, result, "temperature", "temperature");
-        Copy(generation, result, "topP", "top_p");
-        // Gemini CLI 0.72.1 supplies topK:64 by default. The Interactions
-        // gateway rejects top_k, including with the rest of this client's settings.
-        if (generation["topK"]?.GetValue<int>() is { } topK && topK != 64)
-            throw new GeminiRequestException("Copilot Interactions does not support an explicit topK override.");
-        if (generation["thinkingConfig"] is JsonObject thinking)
+        foreach (var (name, value) in generation)
         {
-            if (thinking["thinkingLevel"]?.GetValue<string>() is { } level)
-                result["thinking_level"] = level.ToLowerInvariant();
-            if (thinking["includeThoughts"]?.GetValue<bool>() == true)
-                result["thinking_summaries"] = "auto";
+            if (value is null) continue;
+            switch (name)
+            {
+                case "maxOutputTokens": result["max_output_tokens"] = value.DeepClone(); break;
+                case "temperature": result["temperature"] = value.DeepClone(); break;
+                case "topP": result["top_p"] = value.DeepClone(); break;
+                case "candidateCount" when value.GetValue<int>() == 1:
+                case "responseMimeType" when value.GetValue<string>() == "text/plain":
+                case "stopSequences" when value is JsonArray { Count: 0 }:
+                // Gemini CLI 0.72.1 sends topK:64 by default. Copilot's
+                // Interactions endpoint rejects the translated top_k field.
+                case "topK" when value.GetValue<int>() == 64:
+                    break;
+                case "thinkingConfig":
+                    foreach (var (option, setting) in value.AsObject())
+                    {
+                        if (setting is null) continue;
+                        switch (option)
+                        {
+                            case "thinkingLevel":
+                                result["thinking_level"] = setting.GetValue<string>().ToLowerInvariant();
+                                break;
+                            case "includeThoughts":
+                                if (setting.GetValue<bool>()) result["thinking_summaries"] = "auto";
+                                break;
+                            default:
+                                throw new GeminiRequestException("Neon does not support the requested thinking configuration.");
+                        }
+                    }
+                    break;
+                default:
+                    throw new GeminiRequestException($"Neon does not support the generation setting '{name}' with the requested value.");
+            }
         }
         return result;
     }
 
-    private static void Copy(JsonObject source, JsonObject target, string key, string targetKey)
+    private static void ValidateToolConfig(JsonObject toolConfig)
     {
-        if (source[key] is { } value) target[targetKey] = value.DeepClone();
+        foreach (var (name, value) in toolConfig)
+        {
+            if (value is null) continue;
+            if (name != "functionCallingConfig" || value is not JsonObject calling)
+                throw new GeminiRequestException("Neon only supports default Gemini function calling.");
+            foreach (var (option, setting) in calling)
+            {
+                if (setting is null
+                    || option == "mode" && setting.GetValue<string>() is "AUTO" or "MODE_UNSPECIFIED"
+                    || option == "allowedFunctionNames" && setting is JsonArray { Count: 0 })
+                    continue;
+                throw new GeminiRequestException("Neon does not support Gemini function-calling restrictions.");
+            }
+        }
     }
 
     private static JsonArray Parts(JsonObject content) =>

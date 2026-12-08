@@ -233,6 +233,7 @@ internal static class GeminiModelsEndpoint
             var serialized = JsonSerializer.Serialize(frame, JsonContext.Default.JsonObject);
             await downstream.WriteAsync($"data: {serialized}\n\n", ct);
             await downstream.Body.FlushAsync(ct);
+            if (response.Completed) return;
         }
         if (!response.Completed)
             throw new UpstreamResponseFailedException("incomplete_interactions_stream");

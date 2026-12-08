@@ -121,6 +121,27 @@ Translated routes SHALL preserve supported text, call/result correlation, output
 - **WHEN** one stream is cancelled while another is active
 - **THEN** its upstream read is cancelled or disposed, and the other stream continues with its own state and usage
 
+#### Scenario: A request includes an unsupported output or function-calling constraint
+
+- **WHEN** the Claude Code or Codex translation requires structured output, or the native Gemini request sets an unsupported generation constraint or function restriction
+- **THEN** the bridge returns a client-format 400 before contacting the model
+
+#### Scenario: The client disables parallel tool use
+
+- **WHEN** a translated Chat request disables parallel tools
+- **THEN** the bridge sends `parallel_tool_calls: false` and fails the turn if Copilot still provides multiple calls
+- **AND** none of those calls is dispatched through the client
+
+#### Scenario: Upstream leaves the connection open after Gemini completion
+
+- **WHEN** a terminal Gemini event has been flushed
+- **THEN** the bridge completes the client response and releases the upstream stream
+
+#### Scenario: Upstream Chat tool fragments are buffered
+
+- **WHEN** upstream tool fragments continue arriving without producing client output
+- **THEN** the bridge emits downstream keepalives at the configured interval
+
 ### Requirement: Real client execution determines acceptance
 
 The change SHALL require separate live, headless Gemini 4 Neon verdicts for Codex, Claude Code, Gemini CLI, Antigravity CLI, and Pi against a bridge subprocess on an isolated port. Each run SHALL record the pinned version, resolved upstream model, client-owned evidence, and its own outcome. At minimum the task SHALL trigger multiple local tools with dependent steps, produce a verified side effect, feed results back through the bridge, and complete afterward. Codex SHALL additionally have a manifest-selected, nonempty dispatch log without routing or payload errors. The affected native Codex-to-GPT baseline SHALL pass. For this rollout, the owner approved closure with the live Claude-to-Claude baseline unverified because the project's Copilot test account lost access to native Claude models. The project SHALL disclose that verification limitation.

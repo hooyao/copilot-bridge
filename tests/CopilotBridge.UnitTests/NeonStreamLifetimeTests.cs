@@ -51,6 +51,61 @@ public sealed class NeonStreamLifetimeTests
     }
 
     [Fact]
+    public async Task Buffered_Chat_tool_deltas_do_not_postpone_downstream_keepalives()
+    {
+        using var disconnected = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var upstream = new PausedStream("""
+            data: {"id":"turn","choices":[{"index":0,"delta":{"role":"assistant"}}]}
+            """ + "\n\n", """
+            data: {"id":"turn","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":" "}}]}}]}
+            """ + "\n\n");
+        var context = await StrategyAsync(upstream, disconnected.Token);
+        await using var events = context.Response.EventStream!.GetAsyncEnumerator();
+        Assert.True(await events.MoveNextAsync());
+        Assert.Equal("message_start", events.Current.EventType);
+        Assert.True(await events.MoveNextAsync());
+        Assert.Equal("ping", events.Current.EventType);
+        Assert.True(upstream.RepeatedFrames > 0);
+        await disconnected.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => events.MoveNextAsync().AsTask());
+    }
+
+    [Theory]
+    [InlineData("data: {not JSON\n\n")]
+    [InlineData("data: {\"id\":\"turn\",\"choices\":[{\"finish_reason\":\"tool_calls\",\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_a\",\"function\":{\"name\":\"read\",\"arguments\":\"{\"}}]}}]}\n\ndata: [DONE]\n\n")]
+    public async Task Invalid_Chat_frame_after_message_start_raises_the_bounded_stream_error(string invalid)
+    {
+        using var upstream = new MemoryStream(Encoding.UTF8.GetBytes("""
+            data: {"id":"turn","choices":[{"delta":{"role":"assistant"}}]}
+            """ + "\n\n" + invalid));
+        var context = await StrategyAsync(upstream, CancellationToken.None);
+        await using var events = context.Response.EventStream!.GetAsyncEnumerator();
+        Assert.True(await events.MoveNextAsync());
+        Assert.Equal("message_start", events.Current.EventType);
+        var failure = await Assert.ThrowsAsync<UpstreamResponseFailedException>(
+            () => events.MoveNextAsync().AsTask());
+        Assert.Equal("invalid_neon_chat_completion", failure.Code);
+    }
+
+    [Fact]
+    public async Task Gemini_flushes_completion_even_when_upstream_does_not_close()
+    {
+        var paused = new PausedStream("""
+            data: {"event_type":"interaction.completed","interaction":{"status":"completed","usage":{"total_tokens":4}}}
+            """ + "\n\n");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var context = GeminiContext();
+        context.RequestAborted = deadline.Token;
+        await GeminiModelsEndpoint.ExecuteAsync(context, "gemini-4-neon:streamGenerateContent",
+            new FakeClient(paused), null!, Audit(), Timeouts(), NullLogger<GeminiModelsEndpointTag>.Instance);
+        Assert.False(paused.Waiting.Task.IsCompleted);
+        Assert.True(paused.Disposed);
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Contains("\"finishReason\":\"STOP\"",
+            Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
+    }
+
+    [Fact]
     public async Task Malformed_Interactions_stream_returns_a_Google_error_before_any_candidate()
     {
         var malformed = new MemoryStream("data: {not JSON}\n\n"u8.ToArray());
@@ -85,7 +140,10 @@ public sealed class NeonStreamLifetimeTests
             Request = new BridgeRequest<MessagesRequest>
             {
                 Path = "/cc/v1/messages", Method = "POST",
-                Body = new MessagesRequest { Model = "gemini-4-neon", Messages = [], Stream = true },
+                Body = new MessagesRequest
+                {
+                    Model = "gemini-4-neon", Messages = [], Stream = true, Tools = [new Tool { Name = "read" }],
+                },
             },
             Response = new BridgeResponse(),
             Ct = ct,
@@ -127,18 +185,34 @@ public sealed class NeonStreamLifetimeTests
         }
     }
 
-    private sealed class PausedStream(string opening) : MemoryStream(Encoding.UTF8.GetBytes(opening))
+    private sealed class PausedStream(string opening, string? repeated = null) : MemoryStream(Encoding.UTF8.GetBytes(opening))
     {
+        private readonly byte[]? _repetition = repeated is null ? null : Encoding.UTF8.GetBytes(repeated);
+        private int _offset;
         public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool Disposed { get; private set; }
+        public int RepeatedFrames { get; private set; }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             var size = await base.ReadAsync(buffer, ct);
             if (size != 0) return size;
             Waiting.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
-            return 0;
+            if (_repetition is null)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return 0;
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(50), ct);
+            var count = Math.Min(buffer.Length, _repetition.Length - _offset);
+            _repetition.AsMemory(_offset, count).CopyTo(buffer);
+            _offset += count;
+            if (_offset == _repetition.Length)
+            {
+                _offset = 0;
+                RepeatedFrames++;
+            }
+            return count;
         }
 
         protected override void Dispose(bool disposing)

@@ -62,12 +62,13 @@ internal enum StreamReadOutcome
 /// caller, and it carries the pending read between calls. Do not share one across
 /// requests.</para>
 /// </remarks>
-internal sealed class StreamIdleReader
+internal sealed class StreamIdleReader : IAsyncDisposable
 {
     private readonly IAsyncEnumerator<SseItem<string>> _e;
     private readonly CancellationTokenSource _readCts;
     private readonly TimeSpan _idle;
     private readonly TimeSpan _keepAlive;
+    private readonly bool _trackDownstreamEmissions;
 
     /// <summary>The read carried across a <see cref="StreamReadOutcome.KeepAliveDue"/> return; null when no read is in flight.</summary>
     private Task<bool>? _pending;
@@ -82,22 +83,49 @@ internal sealed class StreamIdleReader
     /// <param name="readCts">The linked CTS backing the enumerator's read token; cancelled here to end a pending read on an idle timeout.</param>
     /// <param name="idle">The inactivity budget between upstream events; <see cref="TimeSpan.Zero"/> or less means unbounded.</param>
     /// <param name="keepAlive">The downstream keepalive interval; <see cref="TimeSpan.Zero"/> or less means never report <see cref="StreamReadOutcome.KeepAliveDue"/>.</param>
+    /// <param name="trackDownstreamEmissions">Track explicit emissions when the translator can buffer or drop upstream events.</param>
     public StreamIdleReader(
         IAsyncEnumerator<SseItem<string>> e,
         CancellationTokenSource readCts,
         TimeSpan idle,
-        TimeSpan keepAlive)
+        TimeSpan keepAlive,
+        bool trackDownstreamEmissions = false)
     {
         _e = e;
         _readCts = readCts;
         _idle = idle;
         _keepAlive = keepAlive;
+        _trackDownstreamEmissions = trackDownstreamEmissions;
         _lastUpstreamTs = _lastDownstreamTs = Stopwatch.GetTimestamp();
     }
 
     private bool IdleEnabled => _idle > TimeSpan.Zero;
 
     private bool KeepAliveEnabled => _keepAlive > TimeSpan.Zero;
+
+    internal void MarkDownstreamActivity() => _lastDownstreamTs = Stopwatch.GetTimestamp();
+
+    // Call after processing an upstream frame: even a continuously readable
+    // stream can be silent downstream while the translator buffers tool deltas.
+    internal bool TryReportKeepAlive()
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (!KeepAliveEnabled || Stopwatch.GetElapsedTime(_lastDownstreamTs, now) < _keepAlive)
+            return false;
+        _lastDownstreamTs = now;
+        return true;
+    }
+
+    // A consumer can leave the iterator at a keepalive while its upstream
+    // read is still pending. Drain that read before disposing the SSE parser.
+    public async ValueTask DisposeAsync()
+    {
+        if (_pending is not { } pending) return;
+        _pending = null;
+        await _readCts.CancelAsync();
+        try { await pending; }
+        catch when (_readCts.IsCancellationRequested) { }
+    }
 
     /// <summary>
     /// Advances the stream, or reports that a downstream keepalive is due. Throws
@@ -204,7 +232,8 @@ internal sealed class StreamIdleReader
     /// <summary>Records a genuine upstream arrival — the only thing that resets the idle budget.</summary>
     private StreamReadOutcome Arrive(bool moved)
     {
-        _lastUpstreamTs = _lastDownstreamTs = Stopwatch.GetTimestamp();
+        _lastUpstreamTs = Stopwatch.GetTimestamp();
+        if (!_trackDownstreamEmissions) _lastDownstreamTs = _lastUpstreamTs;
         return moved ? StreamReadOutcome.Event : StreamReadOutcome.EndOfStream;
     }
 }

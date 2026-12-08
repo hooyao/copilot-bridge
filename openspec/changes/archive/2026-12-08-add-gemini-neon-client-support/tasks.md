@@ -50,3 +50,5 @@
 ## PR follow-up
 
 - [x] Canonicalize generated launcher line endings so a CRLF checkout preserves idempotent configuration. The targeted tests failed with normalization disabled and passed after restoring it on the same CRLF source.
+- [x] Close native Gemini responses at the terminal event, preserve translated Chat keepalives while buffering tool arguments, and normalize malformed Chat frames to bounded stream failures.
+- [x] Reject unsupported Gemini and Chat constraints before inference. Forward the parallel-tool flag and reject an upstream violation before emitting tools. Live Chat probes demonstrated why accepting the fields alone is insufficient.
