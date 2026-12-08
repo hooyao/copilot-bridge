@@ -20,6 +20,43 @@ namespace CopilotBridge.UnitTests;
 
 public sealed class NeonProtocolTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Neon_Preserves_Non_Strict_Tools_And_Rejects_Unsupported_Strict_Guarantees(bool strict)
+    {
+        var claude = new MessagesRequest
+        {
+            Model = "gemini-4-neon", Messages = [], Tools = [new Tool { Name = "read", Strict = strict }],
+        };
+        var wire = Object("""{"model":"gemini-4-neon","input":[],"tools":[{"type":"function","name":"read"}]}""");
+        wire["tools"]![0]!["strict"] = strict;
+        var request = JsonSerializer.Deserialize(wire.ToJsonString(), JsonContext.Default.ResponsesRequest)!;
+        var codex = await new ResponsesToIrInboundAdapter(NullLogger<ResponsesToIrInboundAdapter>.Instance)
+            .AdaptAsync(request, new Dictionary<string, string>(), CancellationToken.None);
+        foreach (var (input, isCodex) in new[] { (claude, false), (codex, true) })
+        {
+            if (strict)
+                Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(input, isCodex));
+            else
+                Assert.False(ChatRequestBuilder.Build(input, isCodex).Body["tools"]![0]!["function"]!["strict"]!.GetValue<bool>());
+        }
+    }
+
+    [Theory]
+    [InlineData("behavior", "\"NON_BLOCKING\"")]
+    [InlineData("response", """{"type":"OBJECT"}""")]
+    [InlineData("responseJsonSchema", """{"type":"object"}""")]
+    [InlineData("parameters", """{"type":"OBJECT"}""")]
+    public void Native_Gemini_Rejects_Unsupported_Function_Options_And_Ambiguous_Schemas(string option, string value)
+    {
+        var request = Object("""
+            {"contents":[],"tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{"type":"object"}}]}]}
+            """);
+        request["tools"]![0]!["functionDeclarations"]![0]![option] = JsonNode.Parse(value);
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+    }
+
     [Fact]
     public async Task Neon_Forwards_Claude_And_Responses_Sampling_Controls()
     {

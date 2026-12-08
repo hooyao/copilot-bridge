@@ -180,6 +180,17 @@ Translated routes SHALL preserve supported text, call/result correlation, output
 - **THEN** the native Gemini response uses the `OTHER` finish reason
 - **AND** unfinished tool steps and the provider continuation token are not emitted
 
+#### Scenario: A translated tool requests strict provider-side validation
+
+- **WHEN** Claude Code or Codex sets `strict: true` on a tool definition
+- **THEN** the translated Chat route rejects the request before inference because strict schema enforcement is unverified
+- **AND** a supported definition with `strict: false` retains that setting on the Chat wire
+
+#### Scenario: A Gemini function declaration specifies unsupported behavior or multiple schemas
+
+- **WHEN** a native Gemini function declaration specifies non-blocking behavior, an output schema, or both input schema formats
+- **THEN** the bridge returns a client-format 400 before inference
+
 ### Requirement: Real client execution determines acceptance
 
 The change SHALL require separate live, headless Gemini 4 Neon verdicts for Codex, Claude Code, Gemini CLI, Antigravity CLI, and Pi against a bridge subprocess on an isolated port. Each run SHALL record the pinned version, resolved upstream model, client-owned evidence, and its own outcome. At minimum the task SHALL trigger multiple local tools with dependent steps, produce a verified side effect, feed results back through the bridge, and complete afterward. Codex SHALL additionally have a manifest-selected, nonempty dispatch log without routing or payload errors. The affected native Codex-to-GPT baseline SHALL pass. For this rollout, the owner approved closure with the live Claude-to-Claude baseline unverified because the project's Copilot test account lost access to native Claude models. The project SHALL disclose that verification limitation.

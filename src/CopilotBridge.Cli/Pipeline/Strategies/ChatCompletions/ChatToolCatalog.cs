@@ -26,7 +26,7 @@ internal sealed class ChatToolCatalog
                 { } typed => JsonSerializer.SerializeToNode(typed, JsonContext.Default.InputSchema),
                 null => null,
             };
-            catalog.Add(new ChatTool(tool.Name, null, false), tool.Description, schema);
+            catalog.Add(new ChatTool(tool.Name, null, false), tool.Description, schema, tool.Strict);
         }
         if (codex && openAi.ValueKind == JsonValueKind.Object)
         {
@@ -78,7 +78,14 @@ internal sealed class ChatToolCatalog
                     var description = ReadString(item, "description");
                     if (grammar && Get(item, "format") is { ValueKind: JsonValueKind.Object } format)
                         description += "\nRaw input format: " + format.GetRawText();
-                    Add(new ChatTool(name, toolNamespace, grammar), description, schema);
+                    var strict = Get(item, "strict").ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.Null or JsonValueKind.Undefined => (bool?)null,
+                        _ => throw new ChatRequestException("Codex tool strict must be a boolean."),
+                    };
+                    Add(new ChatTool(name, toolNamespace, grammar), description, schema, strict);
                     break;
                 case "web_search":
                 case "web_search_preview":
@@ -92,8 +99,10 @@ internal sealed class ChatToolCatalog
         }
     }
 
-    private void Add(ChatTool tool, string? description, JsonNode? schema)
+    private void Add(ChatTool tool, string? description, JsonNode? schema, bool? strict)
     {
+        if (strict == true)
+            throw new ChatRequestException($"Neon Chat Completions cannot guarantee strict schema enforcement for tool '{tool.Name}'.");
         if (_byAlias.TryGetValue(tool.Alias, out var prior))
         {
             if (prior == tool) return;
@@ -105,6 +114,7 @@ internal sealed class ChatToolCatalog
             ["name"] = tool.Alias,
             ["parameters"] = schema ?? new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
         };
+        if (strict == false) function["strict"] = false;
         if (!string.IsNullOrEmpty(description))
             function["description"] = tool.Namespace is null ? description : $"{tool.Namespace}.{tool.Name}: {description}";
         Definitions.Add((JsonNode)new JsonObject { ["type"] = "function", ["function"] = function });

@@ -56,3 +56,4 @@
 - [x] Reject cached content and other unsupported explicit native Gemini request options before inference or token counting. Tests cover direct generation and count requests plus wrapped count requests.
 - [x] Verify and address the fifth review's fidelity concerns. Reject unsupported Chat conversation state and reasoning controls, expose requested Gemini thought summaries, and preserve tool-schema values while retaining the native Claude wire projection.
 - [x] Verify and address the sixth review's sampling and termination concerns. Preserve supported Chat sampling controls, reject unrepresentable custom stops, report filtered or truncated output accurately, and return a native Gemini incomplete finish when Interactions omits its cause.
+- [x] Verify and address the seventh review's strict-tool concerns. Preserve explicit non-strict Chat definitions, reject unverified strict enforcement and unsupported Gemini declaration options, and rerun the live client matrix.

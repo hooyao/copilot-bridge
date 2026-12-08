@@ -36,7 +36,7 @@ users select the exact ID explicitly.
 
 ## Build and regression evidence
 
-- The non-integration suite passed 2,098 tests. Deliberately breaking exact
+- The non-integration suite passed 2,104 tests. Deliberately breaking exact
   Neon routing, tool/text ordering, Gemini signature replay, configuration
   provider selection, and the Pi model guard produced the expected contract
   failures. The tests passed again with the production behavior restored.
@@ -127,6 +127,13 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   Examples, defaults, and other instance data retain their exact values.
   Claude tool schemas retain additional root keywords on the Neon path, while
   the existing native wire projection passes its frozen byte-equality tests.
+- Explicit `strict: false` is forwarded on translated Chat tool definitions.
+  Copilot accepted both strict flag values in targeted requests. The successful
+  responses alone do not demonstrate enforcement, so the translated path
+  rejects `strict: true` with a client-format 400. Native Gemini function
+  declarations support blocking tools with one input schema format. Non-blocking
+  behavior, output schemas, and competing input schemas receive a client-format
+  400.
 
 The final fidelity rerun exercised Gemini CLI, Antigravity CLI, Claude Code,
 Codex CLI, Codex app-server, and the native Codex GPT baseline. The Gemini and
@@ -142,6 +149,13 @@ contained 159 dispatch-log events and no tool-router fatal. The native Gemini
 API contract also exercised buffered and streamed two-token limits against
 live Copilot and confirmed that neither response was reported as a normal
 stop or exposed a provider continuation token.
+
+The strict-tool rerun also passed the six live client scenarios. Codex CLI
+and app-server preserved their explicit `strict: false` declarations on the
+Chat wire. The app-server run
+`codex-app-server-neon-namespaced-tools-20261208-144504-697.json` had 193
+dispatch-log events and no tool-router fatal. Both Google clients completed
+their tool tasks with the validated native function-declaration shape.
 - Native Gemini model discovery comes from the active Copilot account. Its
   `countTokens` method counts the supported prompt projected into Copilot's
   Anthropic counting input. Token usage emitted by generation is authoritative

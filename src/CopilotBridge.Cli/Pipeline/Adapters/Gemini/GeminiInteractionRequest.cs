@@ -143,22 +143,38 @@ internal static class GeminiInteractionRequest
             if (tool is not JsonObject group || group.Count != 1
                 || group["functionDeclarations"] is not JsonArray declarations)
                 throw new GeminiRequestException("Only local function declarations are supported.");
-            foreach (var declaration in declarations)
+            foreach (var item in declarations)
             {
-                var name = StringValue(declaration?["name"], "function declaration name");
-                var schema = declaration?["parametersJsonSchema"]?.DeepClone()
-                    ?? NormalizeSchema(declaration?["parameters"])
+                if (item is not JsonObject declaration)
+                    throw new GeminiRequestException("Each function declaration must be an object.");
+                var name = StringValue(declaration["name"], "function declaration name");
+                ValidateFunctionDeclaration(declaration);
+                var schema = declaration["parametersJsonSchema"]?.DeepClone()
+                    ?? NormalizeSchema(declaration["parameters"])
                     ?? new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() };
                 result.Add((JsonNode)new JsonObject
                 {
                     ["type"] = "function",
                     ["name"] = name,
-                    ["description"] = declaration?["description"]?.DeepClone(),
+                    ["description"] = declaration["description"]?.DeepClone(),
                     ["parameters"] = schema,
                 });
             }
         }
         return result;
+    }
+
+    private static void ValidateFunctionDeclaration(JsonObject declaration)
+    {
+        if (declaration["parameters"] is not null && declaration["parametersJsonSchema"] is not null)
+            throw new GeminiRequestException("Use one parameter schema per Gemini function declaration.");
+        foreach (var (name, value) in declaration)
+        {
+            if (value is null || name is "name" or "description" or "parameters" or "parametersJsonSchema"
+                || name == "behavior" && value.GetValue<string>() is "BLOCKING" or "UNSPECIFIED" or "BEHAVIOR_UNSPECIFIED")
+                continue;
+            throw new GeminiRequestException($"Neon does not support the Gemini function declaration field '{name}' with the requested value.");
+        }
     }
 
     private static JsonNode? NormalizeSchema(JsonNode? node)
