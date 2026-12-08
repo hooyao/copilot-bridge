@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Pipeline.Routing;
 using Xunit;
 using Xunit.Abstractions;
@@ -83,10 +84,17 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
         using var settings = ClientBehaviorSupport.NewWorkDir("codex-app-neon-home");
         await File.WriteAllTextAsync(Path.Combine(work.Path, "numbers.txt"), "17\n23\n41\n");
         await using var bridge = await StartBridgeAsync(credentials.Path);
+        var priorReasoning = model == Model ? JsonNode.Parse("""
+            [
+              {"type":"reasoning","id":"rs_neon_summary","summary":[{"type":"summary_text","text":"Foreign model reasoning"}]},
+              {"type":"reasoning","id":"rs_neon_id_only","summary":[]}
+            ]
+            """)!.AsArray() : null;
         var result = await CodexAppServerProcess.RunAsync(new CodexAppServerInvocation(
             bridge.BaseUrl, prompt, model, settings.Path, work.Path, CodexVersion(),
             Timeout: TimeSpan.FromMinutes(7), ModelReasoningEffort: "low",
-            ModelCatalogTemplateSlug: model == Model ? "gpt-6.2-sol" : null, EnableMultiAgent: true));
+            ModelCatalogTemplateSlug: model == Model ? "gpt-6.2-sol" : null, EnableMultiAgent: true,
+            InjectedItems: priorReasoning));
 
         CopyResult(work.Path, bridge.TraceDir);
         WriteManifest(caseId, "codex", "/codex", result.ExitCode,

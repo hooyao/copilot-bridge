@@ -27,6 +27,7 @@ users select the exact ID explicitly.
 | --- | --- |
 | Codex headless | `codex-cli-neon-multiple-tools-20261208-100011-163.json` |
 | Codex app-server | `codex-app-server-neon-namespaced-tools-20261208-101734-792.json` |
+| Codex app-server with summary-only and ID-only reasoning replay | `codex-app-server-neon-namespaced-tools-20261208-113256-628.json` |
 | Claude Code | `claude-neon-multiple-tools-20261208-101411-372.json` |
 | Gemini CLI generated config | `gemini-cli-neon-multiple-tools-20261208-100448-903.json` |
 | Antigravity CLI generated config | `antigravity-neon-multiple-tools-20261208-100520-640.json` |

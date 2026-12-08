@@ -207,8 +207,10 @@ public sealed class NeonProtocolTests
                   {"type":"namespace","name":"collaboration","tools":[{"type":"function","name":"list_agents","parameters":{"type":"object"}}]}
                 ]},
                 {"type":"message","role":"user","content":[{"type":"input_text","text":"Read this file."}]},
+                {"type":"reasoning","id":"rs_summary","summary":[{"type":"summary_text","text":"Foreign model reasoning"}]},
                 {"type":"custom_tool_call","call_id":"call_previous","id":"ctc_previous","namespace":"functions","name":"exec","input":"console.log(17);"},
-                {"type":"custom_tool_call_output","call_id":"call_previous","output":"17"}
+                {"type":"custom_tool_call_output","call_id":"call_previous","output":"17"},
+                {"type":"reasoning","id":"rs_id_only","summary":[]}
               ]
             }
             """, JsonContext.Default.ResponsesRequest)!;
@@ -217,6 +219,8 @@ public sealed class NeonProtocolTests
         var result = ChatRequestBuilder.Build(ir, codex: true);
         var tools = result.Body["tools"]!.AsArray();
         var history = result.Body["messages"]!.AsArray();
+        Assert.Equal(3, history.Count);
+        Assert.DoesNotContain("Foreign model reasoning", result.Body.ToJsonString());
         var priorCall = history[1]!["tool_calls"]![0]!;
         var alias = priorCall["function"]!["name"]!.GetValue<string>();
         Assert.Equal(tools[0]!["function"]!["name"]!.GetValue<string>(), alias);

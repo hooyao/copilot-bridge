@@ -130,6 +130,10 @@ internal static class ChatRequestBuilder
             case "additional_tools":
                 // This declaration is represented in the request's Chat tool list.
                 return;
+            case "reasoning":
+                // Responses keeps summary-only and ID-only reasoning in its
+                // ordered replay bag. Chat discards it like encrypted reasoning.
+                return;
             case "message" when ChatToolCatalog.ReadString(item, "role") is "developer" or "system":
                 var parts = ChatToolCatalog.Get(item, "content");
                 if (parts.ValueKind != JsonValueKind.Array)
