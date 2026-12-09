@@ -1,0 +1,202 @@
+# Gemini 4 Neon verification
+
+The bridge was tested on Windows with GitHub Copilot's `vscode-chat` integrator
+on December 8, 2026. The tests staged an independent credential from the
+authenticated GitHub CLI and used disposable client homes, work directories,
+and loopback ports.
+
+The [client execution evidence](gemini-neon-client-evidence.md) records
+selected tool events, matching IDs, terminal states, and the Codex dispatch
+log verdict for the December 8 rerun.
+
+## Real client executions
+
+| Client | Version | Wire path | Client evidence |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.238 | Anthropic Messages to Chat Completions | Stream-JSON showed Read, Write, and Read again with matching tool results. The scratch file contained `81` and `16031`, and the final result reported success. |
+| Codex CLI | 0.174.0-alpha.17 | Responses to Chat Completions | Explicit ID completed three successful command executions, the scratch answer, and a completed turn. The client reported that it used fallback local model metadata. |
+| Codex app-server | 0.174.0-alpha.17 | Responses to Chat Completions | `collaboration.list_agents` and two `functions.exec` custom calls dispatched and echoed. The scratch answer was correct and the turn completed. The matching log window had 157 events and no tool-router or payload fatal. The client logged a deprecation diagnostic for the harness's multi-agent config flag. |
+| Gemini CLI | 0.72.1 | GenerateContent SSE to Interactions | The generated launcher produced native requests for Neon. The client read, wrote, and read the scratch answer, then reported success. The upstream history preserved result IDs and signed thought steps. |
+| Antigravity CLI | 1.5.26 | GenerateContent SSE to Interactions | The generated launcher selected Neon through the native Gemini provider. The client reported three successful file-tool events and the correct scratch answer. |
+| Pi | 1.8.0 | Chat Completions | Client-owned events recorded four successful calls in the sequence read, write, edit, read. The scratch answer and final turn agreed. All follow-up requests replayed the corresponding tool result and opaque reasoning. |
+
+The local evidence manifests are under `tests/behavior-runs/manifests`. The
+file names identify the client, model, and test purpose. Codex app-server's
+manifest identifies the selected dispatch SQLite file and time window. The
+app-server case uses a test-local model metadata alias to exercise the current
+tool surface. The pinned official Codex version lacks a Neon resource, so
+users select the exact ID explicitly.
+
+| Case | Local manifest filename |
+| --- | --- |
+| Codex headless | `codex-cli-neon-multiple-tools-20261208-100011-163.json` |
+| Codex app-server | `codex-app-server-neon-namespaced-tools-20261208-101734-792.json` |
+| Codex app-server with summary-only and ID-only reasoning replay | `codex-app-server-neon-namespaced-tools-20261208-113256-628.json` |
+| Claude Code | `claude-neon-multiple-tools-20261208-101411-372.json` |
+| Gemini CLI generated config | `gemini-cli-neon-multiple-tools-20261208-100448-903.json` |
+| Antigravity CLI generated config | `antigravity-neon-multiple-tools-20261208-100520-640.json` |
+| Pi on the Windows Native AOT build | `pi-neon-multiple-tools-20261208-101833-016.json` |
+| Codex native GPT regression | `codex-native-shared-pipeline-20261208-101759-944.json` |
+| Gemini CLI launched with inherited API version `v1` | `gemini-cli-neon-multiple-tools-20261208-150632-545.json` |
+| Antigravity CLI launched with inherited API version `v1` | `antigravity-neon-multiple-tools-20261208-150707-547.json` |
+| Codex app-server after historical alias validation | `codex-app-server-neon-namespaced-tools-20261208-150738-934.json` |
+| Codex CLI after historical alias validation | `codex-cli-neon-multiple-tools-20261208-150916-003.json` |
+| Codex native GPT rerun | `codex-native-shared-pipeline-20261208-150816-597.json` |
+| Claude Code after historical alias validation | `claude-neon-multiple-tools-20261208-150944-048.json` |
+| Pi rerun on the same implementation | `pi-neon-multiple-tools-20261208-151709-280.json` |
+
+## Build and regression evidence
+
+- The non-integration suite passed 2,108 tests. Deliberately breaking exact
+  Neon routing, tool/text ordering, Gemini signature replay, configuration
+  provider selection, and the Pi model guard produced the expected contract
+  failures. The tests passed again with the production behavior restored.
+- A real Gemini CLI run returned 404 with the original launcher and an inherited
+  `GOOGLE_GENAI_API_VERSION=v1`. Both updated launchers used the `v1beta`
+  endpoint, completed three native file operations, and wrote `81` and
+  `16031`. Each upstream request named `gemini-4-neon`.
+- Four historical tool collision cases failed against the original Chat builder
+  and passed after the alias validation change. They cover function and custom
+  calls colliding with advertised tools or with other historical calls. Codex
+  app-server still executed and replayed `collaboration.list_agents` and two
+  `functions.exec` calls. Its SQLite window contained 146 rows with zero router
+  fatals.
+- Seven live contract and Codex application-server scenarios passed. Native
+  Codex to GPT-6.2 Sol completed the same local tool chain using Copilot
+  Responses. Its selected SQLite window contained 139 rows with zero
+  tool-router fatals.
+- Windows x64 Native AOT published both `copilot-bridge.exe` (15,693,824
+  bytes) and `copilot-updater.exe` (5,040,128 bytes). The published bridge
+  passed real Gemini model discovery, count and buffered generation requests,
+  plus the real Pi tool chain.
+- **Native Claude model support: UNVERIFIED.** The project's Copilot test
+  account no longer has access to Claude models. Its model list contained no
+  Claude IDs, and direct Messages requests for Opus 5.5, Sonnet 4.6, and
+  Haiku 4.5 each returned `400 model_not_supported`. The change was approved
+  for closure with this limitation recorded. Claude Code to Neon passed its
+  live tool-use test.
+- The native Claude Code keepalive fixture used the real client with a
+  deterministic Anthropic Messages server. The client executed Bash and Read,
+  returned both tool results without errors, and completed after four minutes
+  of upstream silence. The trace recorded 15 injected keepalives. Its manifest
+  is `cc-native-keepalive-survives-silence-20261208-102207-140.json`.
+
+To rerun the five-client matrix on Windows, point `CODEX_EXE` and `CLAUDE_EXE`
+to the reviewed binaries, and set `COPILOT_BRIDGE_TEST_CODEX_VERSION` to the
+pinned Codex version above. Set `COPILOT_BRIDGE_TEST_GEMINI_ENTRY` to the
+reviewed Gemini CLI JavaScript entry point, `COPILOT_BRIDGE_TEST_AGY_EXE` to
+Antigravity CLI, and `COPILOT_BRIDGE_TEST_PI_EXE` to Pi. Authenticate the
+GitHub CLI with an account that can access Neon. This run includes the native
+Codex GPT baseline.
+
+```powershell
+dotnet test tests/CopilotBridge.Playground --filter '(FullyQualifiedName~GeminiNeonBehaviorTests|FullyQualifiedName~NeonTranslatedClientBehaviorTests|FullyQualifiedName~PiNeonBehaviorTests)&DisplayName!~claude-opus-5-5'
+```
+
+To rerun the native Claude baseline with a reviewed disposable Copilot Plugin login,
+set `COPILOT_BRIDGE_TEST_PLUGIN_CREDENTIAL_SOURCE_DIRECTORY` to its directory.
+For a purpose-built GitHub CLI OAuth test credential, the runner accepts
+`COPILOT_BRIDGE_TEST_DIRECT_CREDENTIAL_SOURCE_DIRECTORY`.
+
+```powershell
+dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_Code_Neon_and_native_baseline'
+```
+
+## Protocol limits
+
+- Chat Completions accepted `low`, `medium`, `high`, `xhigh`, and an omitted
+  effort. It rejected `none`, `minimal`, `max`, and `ultra`. Claude Code and
+  Codex expose supported text and local-tool semantics on this route. The
+  captured tool replays succeeded without sending Chat reasoning state across
+  these translated edges. Pi carries the native Chat reasoning state verbatim.
+- Translated Chat requests carry complete text and tool history. Neon rejects
+  Responses conversation references, server-side persistence, and background
+  execution. The tested Codex defaults `context: all_turns` and `summary: auto`
+  work with full history and effort. This path has no separate reasoning
+  summary output. Claude Code's adaptive reasoning and keep-all thinking
+  defaults are accepted. Explicit unsupported reasoning preferences and
+  context edits receive a client-format 400.
+- Translated Claude Code and Codex requests pass `temperature` and `top_p`.
+  Explicit unsupported sampling controls such as `top_k` receive a client-format
+  400. A live custom-stop probe truncated the text but returned the same
+  `finish_reason: stop` as an ordinary completion, with no matched sequence.
+  The translated routes reject custom stop sequences since they cannot report
+  the requested termination accurately. On a content filter or token cap,
+  Claude Code receives refusal or max-tokens termination. Codex receives an
+  incomplete response with the matching cause. Partial tool calls are withheld.
+- Codex additional tool declarations become ordinary Chat function schemas.
+  Namespace names are preserved at the Responses edge. Custom tools receive
+  raw input text after the bridge unwraps the Chat function input. Optional
+  Responses-hosted search and image generation tools are omitted from the
+  Neon tool list. Forced unsupported tool choices or unrepresentable history
+  items return a client-format error. Responses-specific cache keys and usage
+  tiers have no equivalent on this path.
+- The translated Claude Code and Codex paths reject explicit structured output.
+  A live Chat probe accepted an OpenAI JSON Schema request but returned a scalar
+  where the schema required an object. A separate probe returned two calls
+  despite `parallel_tool_calls: false`, so the bridge validates that constraint
+  before translating output tool calls.
+- Google's Interactions backend accepted stateless replay of two function
+  results when the original thought was included. It rejected the same
+  history without the thought signature. Its tool-turn terminal status is
+  `requires_action`, which maps to the Gemini candidate's normal tool-bearing
+  finish. Adding only `generation_config.top_k` to a captured full Gemini CLI
+  request reproduced the gateway rejection, so the bridge omits the CLI's
+  stock `topK: 64` value and rejects explicit alternatives.
+- Native Gemini supports automatic function calling and plain-text generation.
+  Explicit unsupported function restrictions, generation controls, and output
+  schemas receive a client-format 400. Generation and token counting reject
+  cached-content resource references and custom safety settings.
+- Native Gemini maps `includeThoughts` to Interactions `thinking_summaries`.
+  Live probes confirmed that `auto` returns summary text and `none` preserves
+  the signature without summary text. The adapter returns enabled summaries as
+  Gemini thought parts and leaves the signature on the following replayable
+  output part.
+- A live two-token Interactions probe reported `incomplete` without a cause
+  in both buffered and streaming modes. The bridge returns Gemini's
+  `OTHER` finish reason when the provider omits the cause. Explicit token-limit
+  and content-filter reasons become `MAX_TOKENS` and `SAFETY` respectively.
+- Gemini tool-schema translation normalizes type enums only at schema positions.
+  Examples, defaults, and other instance data retain their exact values.
+  Claude tool schemas retain additional root keywords on the Neon path, while
+  the existing native wire projection passes its frozen byte-equality tests.
+- Explicit `strict: false` is forwarded on translated Chat tool definitions.
+  Copilot accepted both strict flag values in targeted requests. The successful
+  responses alone do not demonstrate enforcement, so the translated path
+  rejects `strict: true` with a client-format 400. Native Gemini function
+  declarations support blocking tools with one input schema format. Non-blocking
+  behavior, output schemas, and competing input schemas receive a client-format
+  400.
+
+The final fidelity rerun exercised Gemini CLI, Antigravity CLI, Claude Code,
+Codex CLI, Codex app-server, and the native Codex GPT baseline. The Gemini and
+Antigravity runs received thought summaries from Copilot and completed their
+tool tasks. The Claude Code trace retained `additionalProperties` in local
+tool schemas. The Codex app-server manifest
+`codex-app-server-neon-namespaced-tools-20261208-135324-560.json` points to 158
+dispatch-log events with no tool-router fatal.
+
+The sampling and termination rerun passed the same six client scenarios.
+Codex app-server's latest replay, `codex-app-server-neon-namespaced-tools-20261208-142022-540.json`,
+contained 159 dispatch-log events and no tool-router fatal. The native Gemini
+API contract also exercised buffered and streamed two-token limits against
+live Copilot and confirmed that neither response was reported as a normal
+stop or exposed a provider continuation token.
+
+The strict-tool rerun also passed the six live client scenarios. Codex CLI
+and app-server preserved their explicit `strict: false` declarations on the
+Chat wire. The app-server run
+`codex-app-server-neon-namespaced-tools-20261208-144504-697.json` had 193
+dispatch-log events and no tool-router fatal. Both Google clients completed
+their tool tasks with the validated native function-declaration shape.
+- Native Gemini model discovery comes from the active Copilot account. Its
+  `countTokens` method counts the supported prompt projected into Copilot's
+  Anthropic counting input. Token usage emitted by generation is authoritative
+  for the Interactions turn. The paired request returned 26 tokens for a
+  simple count, 96 for the tool-rich Gemini count, 98 prompt tokens on
+  Interactions generation, and 103 for Claude's count request with the same
+  content in its native request shape.
+- Native Gemini support covers text and local function tools. The bridge's
+  configuration command for Antigravity targets the CLI (`agy`). Google's
+  desktop app sends API-key requests directly to the public Gemini endpoint.
+  [Antigravity model documentation](https://antigravity.google/docs/models/)

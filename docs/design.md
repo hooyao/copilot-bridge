@@ -179,3 +179,16 @@ tools remain rejected, with no route, coercion, or native-client promise added.
 The official .NET 10 release feed identifies SDK 10.0.404 as the latest stable
 10.x SDK (runtime 10.0.15). It is already installed locally; `global.json` now
 pins it instead of 10.0.301, retaining the existing latest-patch policy.
+
+## 2026-12-08 — Gemini 4 Neon client support
+
+Live Copilot probes establish Chat Completions and Interactions as Neon's
+generation surfaces. The Anthropic IR pipeline connects Claude Code and Codex
+to Chat Completions. Pi uses that surface through a byte-preserving relay.
+Gemini CLI and Antigravity CLI use native GenerateContent through a stateless
+Interactions adapter. Interactions requires the original thought signature on
+tool replay. The adapter returns that signature on the corresponding native
+part and reconstructs the thought step from the client's subsequent history.
+
+See the [live Neon contract](copilot-neon-contract-snapshot.json) and
+[client verification](gemini-neon-verification.md).

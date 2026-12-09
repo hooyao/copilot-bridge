@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using CopilotBridge.Cli.Models.Anthropic.Errors;
 using CopilotBridge.Cli.Models.Anthropic.Models;
@@ -38,6 +39,7 @@ namespace CopilotBridge.Cli.Models;
 [JsonSerializable(typeof(CopilotTokenResponse))]
 [JsonSerializable(typeof(CopilotTokenEndpoints))]
 [JsonSerializable(typeof(CopilotModelsResponse))]
+[JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(CodexModelsResponse))]
 [JsonSerializable(typeof(CodexCatalogCacheMetadata))]
 [JsonSerializable(typeof(CodexCatalogErrorResponse))]

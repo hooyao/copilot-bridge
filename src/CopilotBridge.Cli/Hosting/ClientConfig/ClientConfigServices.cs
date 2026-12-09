@@ -44,6 +44,8 @@ internal static class ClientConfigServices
     {
         services.AddSingleton<IClientConfigurator, ClaudeCodeConfigurator>();
         services.AddSingleton<IClientConfigurator, CodexConfigurator>();
+        services.AddSingleton<IClientConfigurator>(_ => new GeminiTerminalConfigurator("gemini-cli"));
+        services.AddSingleton<IClientConfigurator>(_ => new GeminiTerminalConfigurator("antigravity"));
         return services;
     }
 }

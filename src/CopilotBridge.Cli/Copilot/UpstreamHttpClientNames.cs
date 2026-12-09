@@ -5,7 +5,7 @@ namespace CopilotBridge.Cli.Copilot;
 /// one per upstream surface, so each gets its own connection pool.
 /// </summary>
 /// <remarks>
-/// <para>The two <b>model</b> surfaces and the metadata surface share the Copilot
+/// <para>The generation surfaces and the metadata surface share the Copilot
 /// API origin, so one pooled handler would put them in a single connection budget
 /// — and this bridge holds each connection open for <i>minutes</i> while a model
 /// thinks. A burst on one surface would then stall the others.</para>
@@ -38,6 +38,10 @@ internal static class UpstreamHttpClientNames
     /// rule, for the same reason.
     /// </summary>
     public const string Responses = "copilot-responses";
+
+    public const string ChatCompletions = "copilot-chat-completions";
+
+    public const string Interactions = "copilot-interactions";
 
     /// <summary>Image generation and edits have an independent connection pool.</summary>
     public const string Images = "copilot-images";

@@ -168,6 +168,20 @@ internal static class RootCli
         var configCommand = new Command("config", "Configure a client connection to use this bridge");
         configCommand.Subcommands.Add(configClaudeCode);
         configCommand.Subcommands.Add(configCodex);
+        foreach (var (clientId, description) in new[]
+        {
+            ("gemini-cli", "Configure Gemini CLI and generate a scoped bridge launcher"),
+            ("antigravity", "Generate a scoped bridge launcher for Antigravity CLI (agy)"),
+        })
+        {
+            var configGemini = new Command(clientId, description);
+            configGemini.Options.Add(configPortOption);
+            configGemini.Options.Add(dryRunOption);
+            configGemini.SetAction((parseResult, _) => Task.FromResult(
+                ConfigCommand.Configure(clientId, ConfigScope.Global,
+                    parseResult.GetValue(configPortOption), parseResult.GetValue(dryRunOption))));
+            configCommand.Subcommands.Add(configGemini);
+        }
         configCommand.Subcommands.Add(configStatus);
 
         // --- root -----------------------------------------------------------

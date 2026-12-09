@@ -554,12 +554,9 @@ internal sealed class AnthropicToResponsesStream
             yield break;
         }
         foreach (var s in OnBlockStop()) yield return s;
-        // Honest terminal: an IR-internal error stop (T3's marker for an upstream
-        // response.failed) becomes a real response.failed; everything else is
-        // response.completed (with status incomplete for max_tokens).
-        yield return IsFailed()
-            ? Ev("response.failed", FailedEnvelope())
-            : Ev("response.completed", CompletedEnvelope());
+        var reason = ResponsesTerminalReason.FromStopReason(_stopReason);
+        var eventType = reason is null ? "response.completed" : "response.incomplete";
+        yield return Ev(eventType, TerminalEnvelope(eventType, reason));
         _created = false;
     }
 
@@ -1122,10 +1119,13 @@ internal sealed class AnthropicToResponsesStream
     private string ResponseEnvelope(string eventType, string status) =>
         $"{{\"type\":{Enc(eventType)},\"sequence_number\":{_seq++},\"response\":{{\"id\":\"resp_bridge\",\"object\":\"response\",\"status\":{Enc(status)},\"model\":{Enc(_model)},\"output\":[]}}}}";
 
-    private string CompletedEnvelope()
+    private string TerminalEnvelope(string eventType, string? incompleteReason)
     {
         var output = "[" + string.Join(",", _completedItems.Select(static item => item.Json)) + "]";
-        return $"{{\"type\":\"response.completed\",\"sequence_number\":{_seq++},\"response\":{{\"id\":\"resp_bridge\",\"object\":\"response\",\"status\":{Enc(MapStatus())},\"model\":{Enc(_model)},\"output\":{output},\"usage\":{UsageJson()}}}}}";
+        // Legacy IR uses max_tokens and retains its existing terminal envelope.
+        var status = incompleteReason is not null || _stopReason == "max_tokens" ? "incomplete" : "completed";
+        var details = incompleteReason is null ? "" : $",\"incomplete_details\":{{\"reason\":{Enc(incompleteReason)}}}";
+        return $"{{\"type\":{Enc(eventType)},\"sequence_number\":{_seq++},\"response\":{{\"id\":\"resp_bridge\",\"object\":\"response\",\"status\":{Enc(status)},\"model\":{Enc(_model)},\"output\":{output},\"usage\":{UsageJson()}{details}}}}}";
     }
 
     private string FailedEnvelope()
@@ -1151,9 +1151,17 @@ internal sealed class AnthropicToResponsesStream
 
     private bool IsFailed() => _stopReason == FailedStopReason;
 
-    private string MapStatus() => _stopReason == "max_tokens" ? "incomplete" : "completed";
-
     private static SseItem<string> Ev(string eventType, string data) => new(data, eventType);
 
     private static string Enc(string s) => Strategies.Codex.CodexJson.EncodeString(s);
+}
+
+internal static class ResponsesTerminalReason
+{
+    internal static string? FromStopReason(string? stopReason) => stopReason switch
+    {
+        "max_output_tokens" => "max_output_tokens",
+        "content_filter" => "content_filter",
+        _ => null,
+    };
 }

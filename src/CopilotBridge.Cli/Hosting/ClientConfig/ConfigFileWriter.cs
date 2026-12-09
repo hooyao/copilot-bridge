@@ -16,7 +16,7 @@ internal static class ConfigFileWriter
     /// (new file or no-op).</returns>
     public static string? Write(ConfigPlan plan)
     {
-        if (plan.IsNoOp)
+        if (!plan.HasContentChanges)
         {
             return null;
         }

@@ -142,6 +142,15 @@ internal static class ClaudeCodeCountTokensEndpoint
                 // Preserve every unmodeled field for the working native protocol.
                 upstreamBody = inboundBody;
             }
+            else if (target is { Vendor: BackendVendor.CopilotOpenAi, ModelId: GeminiNeon.ModelId })
+            {
+                // Neon generation uses Chat Completions while Copilot exposes
+                // token counting through the Anthropic count endpoint.
+                var countBody = System.Text.Json.Nodes.JsonNode.Parse(inboundBody)?.AsObject()
+                    ?? throw new JsonException("Expected an object for the token count.");
+                countBody["model"] = target.ModelId;
+                upstreamBody = JsonSerializer.SerializeToUtf8Bytes(countBody, JsonContext.Default.JsonObject);
+            }
             else if (target.Vendor == BackendVendor.CopilotResponses)
             {
                 if (!ResponsesCountRequest.TryParse(

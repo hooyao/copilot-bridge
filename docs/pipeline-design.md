@@ -78,14 +78,15 @@ two backend shapes Copilot exposes. M1 ships with one client (Claude Code) and
 one backend route (Copilot Anthropic), but the architecture is built for the
 full set:
 
-- **3 clients**, each on its own URL prefix:
+- Client protocols and URL prefixes:
   - Claude Code (Anthropic Messages API) on `/cc/...`
-  - Codex (OpenAI Chat Completions / Responses) on `/codex/...`
-  - Gemini CLI (Google Gemini API) on `/gemini/...`
-- **2 effective backends on Copilot** (not 3 — Copilot does not expose a native
-  Gemini-shape endpoint; Gemini models are served through the OpenAI shape):
+  - Codex (OpenAI Responses) on `/codex/...`
+  - Gemini CLI and Antigravity CLI (Gemini Developer API) on `/gemini/...`
+  - Pi (OpenAI Chat Completions) on `/pi/v1/...`
+- Copilot generation surfaces:
   - Copilot Anthropic at `/v1/messages`
-  - Copilot OpenAI at `/chat/completions` (and `/responses` for o-series)
+  - Copilot OpenAI at `/responses` and `/chat/completions`
+  - Copilot Google Interactions at `/interactions`
 - **Model substitution**: a client requesting a model the backend doesn't have
   reroutes to an equivalent (e.g. Claude Code asks for `claude-opus-4.8` but
   Copilot only has 4.7 → bridge maps without the client noticing).
@@ -154,8 +155,12 @@ full set:
 > (`Responses →T1→ IR →T2→ Responses`) — is guarded by the A-invariant
 > round-trip tests and proven by a live `codex.exe` end-to-end run (plain +
 > tool turns). The §3.3 inventory's `OpenAiToBridge*` rows are now realized as
-> these Codex translators. Gemini (M4) remains genuinely IR-translated for the
-> same reasons.
+> these Codex translators.
+
+> **2026-12 — Gemini 4 Neon.** Claude Code and Codex use the same pipeline
+> with `CopilotChatCompletionsStrategy` for this model. Gemini Developer API
+> has a separate adapter to stateless Interactions to carry Google thought
+> signatures and tool steps across requests. Pi relays Chat Completions bytes.
 
 > **2026-08 — native Codex response fidelity.** The request still follows the
 > architecture above (`Responses → T1 → IR → T2 → Responses`). The streaming
@@ -743,7 +748,8 @@ handler picks the right pair based on its URL prefix:
 ```
 /cc/v1/messages    → ClaudeCode adapters (identity for Anthropic shape == IR)
 /codex/responses   → Codex adapters (translate Responses shape ↔ IR)
-/gemini/v1/...     → Gemini adapters (translate Gemini shape ↔ IR)
+/gemini/v1beta/... → Gemini adapters (translate GenerateContent ↔ Interactions)
+/pi/v1/...         → Chat Completions transport
 ```
 
 Strategy-side translators (IR ↔ backend shape) are an internal concern of the
@@ -1551,6 +1557,17 @@ basis.
 
 ## 7. Routing semantics
 
+Copilot's Google model `gemini-4-neon` has live generation endpoints at
+`/chat/completions` and `/interactions`. The direct `/responses`,
+`/v1/messages`, and Google `generateContent` generation requests were
+rejected. The Neon integration uses the bridge's authenticated transport for
+these fixed Copilot destinations. The Pi Chat Completions edge keeps its native
+request and response bytes. Claude Code and Codex require translation through
+the shared Anthropic-shaped IR. Gemini CLI and Antigravity CLI speak the
+Gemini Developer API at the bridge edge and need a Gemini-specific adapter.
+See the [Neon design](../openspec/changes/archive/2026-12-08-add-gemini-neon-client-support/design.md)
+for the wire evidence and remaining protocol gates.
+
 ```
 inbound (model, effort, thinking, betas, ...)
    ↓ Normalize          canonical id (dotted, no date suffix)
@@ -2107,7 +2124,8 @@ entirely — the URL **is** the client identity.
 | --- | --- | --- | --- |
 | `/cc/v1/...` | Claude Code | Anthropic Messages | `messages`, `messages/count_tokens`, `models` |
 | `/codex/...` (M3+) | Codex | OpenAI Responses + Codex metadata | `POST responses`, `GET models?client_version=...` |
-| `/gemini/v1/...` (future) | Gemini CLI | Google Gemini | `models/.../generateContent`, etc. |
+| `/gemini/v1beta/...` | Gemini CLI, Antigravity CLI | Gemini Developer API | `GET models`, `GET models/{model}`, `models/{model}:generateContent`, `:streamGenerateContent?alt=sse`, `:countTokens` |
+| `/pi/v1/...` | Pi | OpenAI Chat Completions | `POST chat/completions` |
 
 `Endpoints/` becomes shape-organized:
 

@@ -22,7 +22,7 @@ internal sealed class CopilotClient(
     CopilotHeaderFactory headers,
     IOptions<UpstreamRetryOptions> retryOptions,
     IOptions<UpstreamTimeoutOptions> timeoutOptions,
-    ILogger<CopilotClient> log) : ICopilotClient
+    ILogger<CopilotClient> log) : ICopilotClient, ICopilotChatClient
 {
     private readonly UpstreamRetryOptions _retry = retryOptions.Value;
     private readonly UpstreamTimeoutOptions _timeout = timeoutOptions.Value;
@@ -132,6 +132,42 @@ internal sealed class CopilotClient(
             },
             UpstreamHttpClientNames.Responses,
             "POST /responses",
+            HttpCompletionOption.ResponseHeadersRead,
+            useFirstByteBudget: true,
+            allowTransientRetries: true,
+            ct);
+
+    public ValueTask<HttpResponseMessage> PostChatCompletionsAsync(
+        ReadOnlyMemory<byte> body,
+        bool vision = false,
+        IReadOnlyDictionary<string, string?>? copilotHeaderOverrides = null,
+        CancellationToken ct = default) =>
+        PostGenerationAsync("/chat/completions", UpstreamHttpClientNames.ChatCompletions,
+            body, vision, copilotHeaderOverrides, ct);
+
+    public ValueTask<HttpResponseMessage> PostInteractionsAsync(
+        ReadOnlyMemory<byte> body,
+        bool vision = false,
+        CancellationToken ct = default) =>
+        PostGenerationAsync("/interactions", UpstreamHttpClientNames.Interactions,
+            body, vision, copilotHeaderOverrides: null, ct);
+
+    private ValueTask<HttpResponseMessage> PostGenerationAsync(
+        string endpoint,
+        string clientName,
+        ReadOnlyMemory<byte> body,
+        bool vision,
+        IReadOnlyDictionary<string, string?>? copilotHeaderOverrides,
+        CancellationToken ct) =>
+        SendAuthenticatedAsync(
+            lease =>
+            {
+                var request = JsonPost($"{lease.ApiBaseUrl}{endpoint}", body);
+                headers.ApplyTo(request, lease.Token, vision, copilotHeaderOverrides, lease.IntegrationId);
+                return request;
+            },
+            clientName,
+            $"POST {endpoint}",
             HttpCompletionOption.ResponseHeadersRead,
             useFirstByteBudget: true,
             allowTransientRetries: true,

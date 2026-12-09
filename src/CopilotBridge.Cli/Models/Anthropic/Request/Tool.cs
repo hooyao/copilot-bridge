@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using CopilotBridge.Cli.Models.Anthropic.Common;
+using CopilotBridge.Cli.Models.Anthropic.Converters;
 
 namespace CopilotBridge.Cli.Models.Anthropic.Request;
 
@@ -40,12 +42,15 @@ internal sealed record Tool
 }
 
 /// <summary>
-/// Mirrors <c>BetaTool.InputSchema</c>. The schema is JSON-Schema 2020-12; we keep
-/// it as a raw <see cref="JsonElement"/> so callers can supply arbitrary shapes.
+/// Mirrors <c>BetaTool.InputSchema</c>. The complete inbound schema is
+/// available to translating strategies. Native serialization retains its
+/// existing schema projection.
 /// </summary>
+[JsonConverter(typeof(InputSchemaConverter))]
 internal sealed record InputSchema
 {
     public string Type { get; init; } = "object";
     public JsonElement? Properties { get; init; }
     public IReadOnlyList<string>? Required { get; init; }
+    public JsonElement? Raw { get; init; }
 }

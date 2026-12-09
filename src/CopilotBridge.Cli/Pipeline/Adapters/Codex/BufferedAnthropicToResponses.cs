@@ -43,9 +43,15 @@ internal static class BufferedAnthropicToResponses
                 writer.WriteStartObject();
                 writer.WriteString("id", ReadString(root, "id") ?? "resp_bridge");
                 writer.WriteString("object", "response");
-                writer.WriteString("status", ReadString(root, "stop_reason") == "max_tokens"
-                    ? "incomplete"
-                    : "completed");
+                var stopReason = ReadString(root, "stop_reason");
+                var incompleteReason = ResponsesTerminalReason.FromStopReason(stopReason);
+                writer.WriteString("status", incompleteReason is not null || stopReason == "max_tokens" ? "incomplete" : "completed");
+                if (incompleteReason is not null)
+                {
+                    writer.WriteStartObject("incomplete_details");
+                    writer.WriteString("reason", incompleteReason);
+                    writer.WriteEndObject();
+                }
                 writer.WriteString("model", ReadString(root, "model") ?? "unknown");
                 writer.WritePropertyName("output");
                 writer.WriteStartArray();
@@ -162,12 +168,14 @@ internal static class BufferedAnthropicToResponses
         var input = 0L;
         var output = 0L;
         var cached = 0L;
+        var reasoning = 0L;
         if (root.TryGetProperty("usage", out var usage)
             && usage.ValueKind == JsonValueKind.Object)
         {
             input = ReadNonNegativeInt64(usage, "input_tokens");
             output = ReadNonNegativeInt64(usage, "output_tokens");
             cached = ReadNonNegativeInt64(usage, "cache_read_input_tokens");
+            reasoning = ReadNonNegativeInt64(usage, "reasoning_output_tokens");
         }
 
         writer.WritePropertyName("usage");
@@ -180,7 +188,7 @@ internal static class BufferedAnthropicToResponses
         writer.WriteNumber("output_tokens", output);
         writer.WritePropertyName("output_tokens_details");
         writer.WriteStartObject();
-        writer.WriteNumber("reasoning_tokens", 0);
+        writer.WriteNumber("reasoning_tokens", reasoning);
         writer.WriteEndObject();
         writer.WriteNumber("total_tokens", input + output);
         writer.WriteEndObject();

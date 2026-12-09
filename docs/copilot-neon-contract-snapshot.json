@@ -1,0 +1,28 @@
+{
+  "observed_on": "2026-12-08",
+  "model": "gemini-4-neon",
+  "integration_id": "vscode-chat",
+  "chat_completions": {
+    "accepted_effort": ["low", "medium", "high", "xhigh"],
+    "rejected_effort": ["none", "minimal", "max", "ultra"],
+    "omitted_effort_accepted": true,
+    "stream_terminal": "[DONE]",
+    "usage_on_choice_bearing_chunks": true,
+    "mid_conversation_system_accepted": true,
+    "accepted_sampling_controls": ["temperature", "top_p"],
+    "custom_stop_finish_reason": "stop",
+    "custom_stop_sequence_reported": false,
+    "accepted_tool_strict_values_probed": [false, true],
+    "tool_strict_enforcement_verified": false,
+    "accepted_max_tokens_values_probed": [65536, 65537],
+    "canonical_tool_history_without_opaque_reasoning_accepted": true
+  },
+  "interactions": {
+    "stateless_function_replay": true,
+    "thought_signature_required_for_tool_replay": true,
+    "unsupported_generation_fields": ["top_k"],
+    "function_turn_terminal_status": "requires_action",
+    "low_output_cap_reports_incomplete_without_details": true
+  },
+  "token_count_path": "/v1/messages/count_tokens"
+}

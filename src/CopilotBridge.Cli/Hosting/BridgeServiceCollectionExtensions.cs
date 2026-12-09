@@ -17,6 +17,7 @@ using CopilotBridge.Cli.Pipeline.Stages.Anthropic;
 using CopilotBridge.Cli.Pipeline.Strategies;
 using CopilotBridge.Cli.Pipeline.Strategies.Anthropic;
 using CopilotBridge.Cli.Pipeline.Strategies.Codex;
+using CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -141,6 +142,16 @@ internal static class BridgeServiceCollectionExtensions
             http.Timeout = Timeout.InfiniteTimeSpan;
             http.DefaultRequestHeaders.UserAgent.ParseAdd("copilot-bridge/0.1");
         }).RemoveAllLoggers();
+        services.AddHttpClient(UpstreamHttpClientNames.ChatCompletions, http =>
+        {
+            http.Timeout = Timeout.InfiniteTimeSpan;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("copilot-bridge/0.1");
+        }).RemoveAllLoggers();
+        services.AddHttpClient(UpstreamHttpClientNames.Interactions, http =>
+        {
+            http.Timeout = Timeout.InfiniteTimeSpan;
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("copilot-bridge/0.1");
+        }).RemoveAllLoggers();
         services.AddHttpClient(UpstreamHttpClientNames.Images, http =>
         {
             http.Timeout = Timeout.InfiniteTimeSpan;
@@ -203,7 +214,9 @@ internal static class BridgeServiceCollectionExtensions
         // a second instance.
         services.AddSingleton<IAuthService>(sp => sp.GetRequiredService<AuthService>());
         services.AddSingleton<CopilotHeaderFactory>();
-        services.AddSingleton<ICopilotClient, CopilotClient>();
+        services.AddSingleton<CopilotClient>();
+        services.AddSingleton<ICopilotClient>(sp => sp.GetRequiredService<CopilotClient>());
+        services.AddSingleton<ICopilotChatClient>(sp => sp.GetRequiredService<CopilotClient>());
         services.AddSingleton<IImagesClient, ImagesClient>();
         // AddHybridCache uses TryAdd for its reflection-based JSON fallback.
         // Pre-register an explicit-only factory so runtime resolution never
@@ -314,6 +327,7 @@ internal static class BridgeServiceCollectionExtensions
         services.AddScoped<ResponsesToIrInboundAdapter>();
         services.AddScoped<IrToResponsesOutboundAdapter>();
         services.AddScoped<CopilotResponsesStrategy>();
+        services.AddScoped<CopilotChatCompletionsStrategy>();
 
         // The Anthropic-IR pipeline is composed per request scope: its stages,
         // strategies, and the injected context are all scoped. BuildAnthropicPipeline
@@ -479,6 +493,7 @@ internal static class BridgeServiceCollectionExtensions
                 // Codex/Responses backend — selected when the model resolves to
                 // CopilotResponses (gpt-5.x). Same shared pipeline; routing by vendor.
                 sp.GetRequiredService<CopilotResponsesStrategy>(),
+                sp.GetRequiredService<CopilotChatCompletionsStrategy>(),
             ]),
         };
     }

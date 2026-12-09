@@ -15,4 +15,6 @@ internal sealed record BridgeConnection(int Port)
 
     /// <summary>Base URL the Codex provider block points <c>base_url</c> at.</summary>
     public string CodexBaseUrl => $"http://localhost:{Port}/codex";
+
+    public string GeminiBaseUrl => $"http://localhost:{Port}/gemini";
 }
