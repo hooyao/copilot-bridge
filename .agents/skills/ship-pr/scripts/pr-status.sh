@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # pr-status.sh — idempotent, fail-loud PR status for the ship-pr review loop.
 #
-#   Usage: pr-status.sh <owner>/<repo> <pr-number>
+#   Usage: pr-status.sh <owner>/<repo> <pr-number> [--ignore-manual-review <review-id>]
 #
 # Prints machine-readable lines the caller acts on:
 #   OPEN_COMMENTS=<n>     unresolved threads + current-head suppressed-review signal
 #   SUPPRESSED_FINDINGS=<0|1> latest current-head Copilot review has body-only findings
-#   COPILOT_EVIDENCE_CONFIRMATION=<0|1> clean overview requests evidence verification
+#   COPILOT_EVIDENCE_CONFIRMATION=<0|1> advisory manual verification request
 #   CI=<pending|pass|fail|none>
 #   MERGE_STATE=<CLEAN|BLOCKED|UNKNOWN|...>
 #   PR_STATE=<OPEN|MERGED|CLOSED>
@@ -21,14 +21,15 @@
 
 set -uo pipefail
 
-if [[ $# -ne 2 ]]; then
-  echo "usage: pr-status.sh <owner>/<repo> <pr-number>" >&2
+if [[ $# -ne 2 && ! ( $# -eq 4 && ${3:-} == --ignore-manual-review && ${4:-} =~ ^[1-9][0-9]*$ ) ]]; then
+  echo "usage: pr-status.sh <owner>/<repo> <pr-number> [--ignore-manual-review <review-id>]" >&2
   echo "STATUS_ERROR=1"
   exit 2
 fi
 
 REPO="$1"
 PR="$2"
+MANUAL_REVIEW_ID="${4:-}"
 OWNER="${REPO%%/*}"
 NAME="${REPO##*/}"
 
@@ -115,7 +116,7 @@ if ! echo "$REVIEWS_JSON" | jq -e '
   fail "reviews response missing expected shape — treating as error, not zero"
 fi
 
-BODY_STATUS="$(echo "$REVIEWS_JSON" | jq --arg head "$HEAD_SHA" '
+BODY_STATUS="$(echo "$REVIEWS_JSON" | jq --arg head "$HEAD_SHA" --arg manual "$MANUAL_REVIEW_ID" '
   # Recognize only the observed evidence-only overview, with no extra body text.
   # A clean headline never cancels a positive hidden count or an unknown concern.
   def scoped_evidence_note:
@@ -162,6 +163,8 @@ BODY_STATUS="$(echo "$REVIEWS_JSON" | jq --arg head "$HEAD_SHA" '
   | ($latest.body // "") as $body
   | if ($body | test("Suppressed comments \\([1-9][0-9]*\\)|\\b[1-9][0-9]* (previously missed|open) issues?\\b"; "i"))
     then {suppressed:1,evidence:0}
+    elif $manual != "" and ($latest.id | tostring) == $manual
+    then {suppressed:0,evidence:1}
     elif ($body | test("Needs a closer look"; "i"))
     then if ($body | evidence_only) then {suppressed:0,evidence:1} else {suppressed:1,evidence:0} end
     else {suppressed:0,evidence:0} end')" \
