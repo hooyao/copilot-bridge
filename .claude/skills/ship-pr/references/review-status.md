@@ -31,5 +31,5 @@ bash .claude/skills/ship-pr/scripts/test-pr-status.sh
 On a CRLF checkout, source the test script through `tr` in Bash.
 
 ```bash
-bash -c 'source <(tr -d "\r" < "$1")' -- .claude/skills/ship-pr/scripts/test-pr-status.sh .claude/skills/ship-pr
+bash -c 'source <(tr -d "\r" < "$1") "$2"' -- .claude/skills/ship-pr/scripts/test-pr-status.sh .claude/skills/ship-pr
 ```
