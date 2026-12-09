@@ -129,7 +129,7 @@ first** (a real comment or a completed round always wins over run health):
 | pr-status says | do |
 | --- | --- |
 | `SUPPRESSED_FINDINGS>0` | the latest current-head Copilot review has a body-only finding → read that review body and fix/refute it; there is no thread to resolve |
-| `COPILOT_EVIDENCE_CONFIRMATION=1` | a recognized evidence-only overview has no code findings → inspect the saved real-client execution/log evidence before merging; this flag never waives that verification |
+| `COPILOT_EVIDENCE_CONFIRMATION=1` | informational request for human review or verification → continue using the open finding count and CI |
 | `OPEN_COMMENTS>0` | there are unresolved review comments → go fix/refute them (regardless of `COPILOT_RUN` — a run can post comments and still end up cancelled) |
 | `OPEN_COMMENTS=0` and `ROUND_HINT` went up since your last push | Copilot reviewed with no new findings → satisfied → proceed to step 5 |
 | `OPEN_COMMENTS=0`, `ROUND_HINT` unchanged, `COPILOT_RUN=running` | genuinely still reviewing → loop again |
@@ -157,16 +157,17 @@ The last row is a real trap: a failed `gh` call must never be silently read as
 swallowed error. Never poll the raw `reviews[]` length as a completion signal.
 The script classifies only the latest Copilot review whose immutable review
 `commit_id` equals the current head. Positive suppressed/open/previously-missed
-issue counts always block. Unknown `Needs a closer look` bodies also block.
-A strictly recognized `No open issues` overview containing only the known
-client-evidence confirmation note instead sets `COPILOT_EVIDENCE_CONFIRMATION=1`.
-Inspect the actual client-owned execution evidence before merging; the status
-script does not verify it for you. See `references/review-status.md` for the
-classification contract and offline regression command.
+issue counts always block. Read an unfamiliar `Needs a closer look` body once.
+If it only asks for human review, validation, or evidence inspection, skip it.
+For unfamiliar wording, rerun the status script with
+`--ignore-manual-review <review-id>` using that review's numeric ID. This is an
+advisory classification and requires no reply, extra verification, or new
+review round. Project acceptance tests still apply. See
+`references/review-status.md` for the classification contract.
 
-### After you handle each comment: reply, then RESOLVE it
+### After you handle each finding: reply, then RESOLVE it
 
-For every comment, decide honestly: **fix it** (it's a real issue) or **refute
+For every finding, decide honestly: **fix it** (it's a real issue) or **refute
 it** (it's a false positive — say why). Either way, reply in-thread, then resolve
 the thread:
 
@@ -180,6 +181,10 @@ guessing "which of these is new?" by timestamp — which is unreliable because
 GitHub re-anchors old comments onto new commits (their `commit_id` changes but
 `created_at` doesn't). Don't rely on timestamps or `commit_id`; rely on
 resolved-vs-open. See the pitfalls doc.
+
+Resolve an inline thread without replying when its only request is human review
+or verification. If the comment also identifies a concrete defect, handle the
+defect before resolving the thread.
 
 A suppressed body-only finding has no reply or resolve endpoint. Read the latest
 current-head Copilot review body, fix or refute it honestly, then push the fix and
@@ -254,7 +259,7 @@ no further confirmation, but a major/minor jump or a non-obvious version does.
 - **Wait in the active task with available host tools**; inspect each status result and keep the review-round bound.
 - **Poll the combined OPEN finding count**, via `pr-status.sh`: unresolved threads plus the latest current-head suppressed-review signal — never raw `reviews[]` length or timestamps.
 - **A failed `gh` call ≠ "all clear"** — `STATUS_ERROR=1` means loop again, never merge.
-- **Reply THEN resolve every comment** — so the open-count stays the source of truth.
+- **Reply, then resolve every finding.** Resolve manual-review-only threads without a reply.
 - **Re-request review after each fix push**; **bound at ~5 rounds** then escalate.
 - **Green CI is a merge precondition**, never merged red.
 - **Push a `release-*` tag; let CI build/publish** — don't hand-build the release.

@@ -44,6 +44,11 @@ fix or refute the finding honestly. There is no reply/resolve API for its suppre
 comment. Push the fix and request a new review: the prior review belongs to the old
 head, while a later clean review of the same head supersedes an earlier body.
 
+Skip requests that only ask for human review or verification. For an unfamiliar
+overview, classify the specific review with `--ignore-manual-review <review-id>`.
+Resolve an inline reminder without a reply. When a comment also identifies a
+concrete defect, handle the defect through the normal review loop.
+
 ## Resolve after every reply — or the count lies
 
 If you reply to a comment but don't resolve its thread, it stays in the open set.

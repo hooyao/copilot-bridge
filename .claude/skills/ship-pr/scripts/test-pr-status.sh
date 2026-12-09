@@ -35,8 +35,12 @@ count="$(jq length "$FIXTURES")"
 for ((i=0; i<count; i++)); do
   jq ".[$i]" "$FIXTURES" > "$CASE_FILE"
   name="$(jq -r .name "$CASE_FILE")"
+  args=(test/repo 95)
+  if review_id="$(jq -er '.manualReviewId // empty' "$CASE_FILE")"; then
+    args+=(--ignore-manual-review "$review_id")
+  fi
   status=0
-  output="$(bash -c 'source <(tr -d "\r" < "$STATUS_SCRIPT")' -- test/repo 95 2>&1)" || status=$?
+  output="$(bash -c 'source <(tr -d "\r" < "$STATUS_SCRIPT")' -- "${args[@]}" 2>&1)" || status=$?
   if jq -e '.error // false' "$CASE_FILE" >/dev/null; then
     if [[ $status -ne 0 && "$output" == *STATUS_ERROR=1* && "$output" != *OPEN_COMMENTS=0* ]]; then
       printf 'PASS %s\n' "$name"
