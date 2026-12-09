@@ -28,4 +28,8 @@ Run the status script's offline fixtures from the repository root.
 bash .agents/skills/ship-pr/scripts/test-pr-status.sh
 ```
 
-On a CRLF checkout, use Bash with `-o igncr`.
+On a CRLF checkout, source the test script through `tr` in Bash.
+
+```bash
+bash -c 'source <(tr -d "\r" < "$1")' -- .agents/skills/ship-pr/scripts/test-pr-status.sh .agents/skills/ship-pr
+```
