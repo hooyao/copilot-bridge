@@ -22,8 +22,8 @@ public class ClientConfigTests
     {
         var config = Config("""{ "Server": { "Port": 9000 } }""");
         Assert.Equal(9000, BridgeConnectionFactory.Create(config).Port);
-        Assert.Equal("http://localhost:9000/cc", BridgeConnectionFactory.Create(config).ClaudeCodeBaseUrl);
-        Assert.Equal("http://localhost:18765/codex", BridgeConnectionFactory.Create(config, 18765).CodexBaseUrl);
+        Assert.Equal("http://localhost:9000/claude", BridgeConnectionFactory.Create(config).ClaudeCodeBaseUrl);
+        Assert.Equal("http://localhost:18765/openai", BridgeConnectionFactory.Create(config, 18765).CodexBaseUrl);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class ClientConfigTests
         var (content, summary) = ClaudeCodeConfigurator.BuildContent(null, Conn());
         var env = JsonNode.Parse(content)!["env"]!;
 
-        Assert.Equal("http://localhost:8765/cc", (string?)env["ANTHROPIC_BASE_URL"]);
+        Assert.Equal("http://localhost:8765/claude", (string?)env["ANTHROPIC_BASE_URL"]);
         Assert.Equal("copilot-bridge", (string?)env["ANTHROPIC_AUTH_TOKEN"]);
         Assert.Null(env[ClaudeCodeTimeoutPolicy.StreamIdleKey]);
         Assert.Null(env[ClaudeCodeTimeoutPolicy.ByteIdleKey]);
@@ -68,7 +68,7 @@ public class ClientConfigTests
         var root = JsonNode.Parse(content)!;
         var env = root["env"]!;
 
-        Assert.Equal("http://localhost:9000/cc", (string?)env["ANTHROPIC_BASE_URL"]);
+        Assert.Equal("http://localhost:9000/claude", (string?)env["ANTHROPIC_BASE_URL"]);
         Assert.Equal("mine", (string?)env["ANTHROPIC_AUTH_TOKEN"]);
         Assert.Equal("123456", (string?)env[ClaudeCodeTimeoutPolicy.StreamIdleKey]);
         Assert.Equal("654321", (string?)env[ClaudeCodeTimeoutPolicy.ByteIdleKey]);
@@ -122,7 +122,7 @@ public class ClientConfigTests
     {
         var original = """
             { "env": {
-              "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+              "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
               "CLAUDE_STREAM_IDLE_TIMEOUT_MS": "540000",
               "API_TIMEOUT_MS": "3600000",
               "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1",
@@ -154,7 +154,7 @@ public class ClientConfigTests
                 Path.Combine(directory, ".claude", "settings.local.json"),
                 """
                 { "env": {
-                  "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+                  "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
                   "ANTHROPIC_AUTH_TOKEN": "mine",
                   "CLAUDE_STREAM_IDLE_TIMEOUT_MS": "1",
                   "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": 2,
@@ -201,7 +201,7 @@ public class ClientConfigTests
             var path = Path.Combine(claudeDirectory, "settings.local.json");
             File.WriteAllText(path, """
                 { "env": {
-                  "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+                  "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
                   "API_TIMEOUT_MS": "1"
                 } }
                 """);
@@ -212,7 +212,7 @@ public class ClientConfigTests
 
             File.WriteAllText(path, """
                 { "env": {
-                  "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+                  "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
                   "ANTHROPIC_AUTH_TOKEN": "user-selected",
                   "API_TIMEOUT_MS": "1"
                 } }
@@ -229,8 +229,10 @@ public class ClientConfigTests
         }
     }
 
-    [Fact]
-    public void Claude_status_distinguishes_a_bridge_on_another_port_from_a_non_bridge_endpoint()
+    [Theory]
+    [InlineData("http://localhost:9999/claude")]
+    [InlineData("http://localhost:8765/cc")]
+    public void Claude_status_distinguishes_bridge_url_drift_from_a_non_bridge_endpoint(string url)
     {
         var directory = TempDirectory();
         var previous = Environment.CurrentDirectory;
@@ -240,9 +242,9 @@ public class ClientConfigTests
             var claudeDirectory = Path.Combine(directory, ".claude");
             Directory.CreateDirectory(claudeDirectory);
             var path = Path.Combine(claudeDirectory, "settings.local.json");
-            File.WriteAllText(path, """
+            File.WriteAllText(path, $$"""
                 { "env": {
-                  "ANTHROPIC_BASE_URL": "http://localhost:9999/cc",
+                  "ANTHROPIC_BASE_URL": "{{url}}",
                   "ANTHROPIC_AUTH_TOKEN": "present"
                 } }
                 """);
@@ -275,7 +277,7 @@ public class ClientConfigTests
 
         Assert.Contains("model_provider = \"copilot-bridge\"", content);
         Assert.Contains("[model_providers.copilot-bridge]", content);
-        Assert.Contains("base_url = \"http://localhost:8765/codex\"", content);
+        Assert.Contains("base_url = \"http://localhost:8765/openai\"", content);
         Assert.Contains("wire_api = \"responses\"", content);
         Assert.Contains("[model_providers.copilot-bridge.auth]", content);
         Assert.DoesNotContain("stream_idle_timeout_ms", content);
@@ -321,7 +323,7 @@ public class ClientConfigTests
 
         var (content, _) = CodexConfigurator.BuildContent(original, Conn(9000), invocation);
 
-        Assert.Contains("base_url = \"http://localhost:9000/codex\"", content);
+        Assert.Contains("base_url = \"http://localhost:9000/openai\"", content);
         Assert.Contains("stream_idle_timeout_ms = 0 # explicit immediate timeout", content);
         Assert.Contains("request_max_retries = 0", content);
         Assert.Contains("stream_max_retries = 7", content);
@@ -345,7 +347,7 @@ public class ClientConfigTests
         var original = $$"""
             [model_providers.copilot-bridge]
             name = "copilot-bridge"
-            base_url = "http://localhost:8765/codex"
+            base_url = "http://localhost:8765/openai"
             wire_api = "responses"
             {{authSyntax}}
             """;
@@ -381,7 +383,7 @@ public class ClientConfigTests
 
         Assert.Contains("[model_providers.\"copilot-bridge\"]", content);
         Assert.Contains("[model_providers.\"copilot-bridge\".auth]", content);
-        Assert.Contains("base_url = \"http://localhost:9000/codex\"", content);
+        Assert.Contains("base_url = \"http://localhost:9000/openai\"", content);
         Assert.Contains("command = \"bridge.exe\"", content);
         Assert.Contains("custom_auth_field = \"keep\"", content);
         Assert.DoesNotContain("[model_providers.copilot-bridge]\n", content.ReplaceLineEndings("\n"));
@@ -519,7 +521,7 @@ public class ClientConfigTests
                 model_provider = "copilot-bridge"
                 [model_providers.copilot-bridge]
                 name = "copilot-bridge"
-                base_url = "http://localhost:8765/codex"
+                base_url = "http://localhost:8765/openai"
                 wire_api = "responses"
                 stream_idle_timeout_ms = 1
                 request_max_retries = 0
@@ -546,7 +548,7 @@ public class ClientConfigTests
     {
         var baseline = new ConfigState(
             "claude-code", ConfigScope.Global, "x", true, true,
-            "http://localhost:8765/cc", "http://localhost:8765/cc",
+            "http://localhost:8765/claude", "http://localhost:8765/claude",
             ["CLAUDE_STREAM_IDLE_TIMEOUT_MS: 1", "API_TIMEOUT_MS: 2"]);
         Assert.False(baseline.Drifted);
         Assert.True((baseline with { CurrentBaseUrl = "http://localhost:9999/cc" }).Drifted);
@@ -576,7 +578,7 @@ public class ClientConfigTests
     {
         using var services = ClientConfigServices.Build();
         var configurators = services.GetServices<IClientConfigurator>().Select(c => c.ClientId).ToArray();
-        Assert.Equal(["claude-code", "codex", "gemini-cli", "antigravity"], configurators);
+        Assert.Equal(["claude-code", "codex", "gemini-cli", "antigravity", "pi"], configurators);
         Assert.Null(services.GetService<CopilotBridge.Cli.Copilot.ICopilotClient>());
     }
 
@@ -584,7 +586,8 @@ public class ClientConfigTests
     public void Cli_help_states_connection_only_ownership_and_codex_global_visibility()
     {
         var config = RootCli.Build().Subcommands.Single(command => command.Name == "config");
-        var claude = config.Subcommands.Single(command => command.Name == "claude-code");
+        var claude = config.Subcommands.Single(command => command.Name == "cc");
+        Assert.Contains("claude-code", claude.Aliases);
         var codex = config.Subcommands.Single(command => command.Name == "codex");
         var status = config.Subcommands.Single(command => command.Name == "status");
 

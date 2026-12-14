@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.Anthropic.Errors;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Pipeline.Strategies.Codex;
 
@@ -20,7 +21,7 @@ internal static class ResponsesContextWindowErrorRewriter
         out byte[] body)
     {
         body = originalBody;
-        if (!path.StartsWith("/cc/", StringComparison.OrdinalIgnoreCase)
+        if (!ProtocolPaths.IsAnthropic(path)
             || !ResponsesContextWindowErrorClassifier.IsConfirmed(vendor, status, originalBody))
             return false;
 

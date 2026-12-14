@@ -6,17 +6,20 @@
 
 Use your **GitHub Copilot** subscription as the model backend for **Claude Code**,
 **Codex**, **Gemini CLI**, **Antigravity CLI**, and **Pi**. copilot-bridge exposes
-the API format that each client expects at its own URL.
+the native APIs these clients use.
 
 ```
-Claude Code     ──► /cc/v1/messages          ┐
-Codex           ──► /codex/responses         ├─► copilot-bridge ─► GitHub Copilot
+Claude Code     ──► /claude/v1/messages      ┐
+Codex           ──► /openai/responses        ├─► copilot-bridge ─► GitHub Copilot
 Gemini CLI, agy ──► /gemini/v1beta/models/... ┤
-Pi              ──► /pi/v1/chat/completions   ┘
+Pi              ──► Copilot Bridge provider ┘
 ```
 
-The OpenAI Images API is available at `POST /v1/images/generations` and
-`POST /v1/images/edits` (also under `/codex/images/...`). Copilot's
+The `/cc` and `/codex` prefixes remain compatible aliases. OpenAI Responses
+models from Microsoft and OpenAI share `/openai/responses`.
+
+The OpenAI Images API is available under `/openai/images/...`,
+`/v1/images/...`, and the legacy `/codex/images/...`. Copilot's
 `gpt-image-2.5-flare` has been live-verified for generation and multipart
 editing. Availability depends on the Copilot account. This is an image model,
 not a Codex text model or a Codex picker entry. For example, with the OpenAI
@@ -61,8 +64,8 @@ for win-x64, win-arm64, linux-x64, and osx-arm64.
 
 ## Why use it
 
-- **One Copilot subscription, two agents.** Point Claude Code at `/cc` and Codex
-  at `/codex`; both bill against your Copilot plan, not an Anthropic/OpenAI account.
+- **One Copilot subscription.** Point Claude Code at `/claude` and Codex
+  at `/openai`. Both use your Copilot plan.
 - **Claude Opus 5.5 with native 1M context.** Copilot exposes
   `claude-opus-5.5`; Claude Code's `claude-opus-5-5` normalizes to that id.
   Other Claude ids returned `model_not_supported` on the account used for the
@@ -163,13 +166,15 @@ for win-x64, win-arm64, linux-x64, and osx-arm64.
 **One step — let the bridge write it for you:**
 
 ```pwsh
-copilot-bridge config claude-code --scope global   # ~/.claude/settings.json
-copilot-bridge config claude-code --scope repo     # ./.claude/settings.local.json (this repo only)
+copilot-bridge config cc --scope global   # ~/.claude/settings.json
+copilot-bridge config cc --scope repo     # ./.claude/settings.local.json (this repo only)
 
-copilot-bridge config claude-code --dry-run        # preview only the keys it would change
-copilot-bridge config claude-code --port 9000      # override the port from appsettings.json
+copilot-bridge config cc --dry-run        # preview only the keys it would change
+copilot-bridge config cc --port 9000      # override the port from appsettings.json
 copilot-bridge config status                       # show where each client points + any drift
 ```
+
+`config claude-code` is an alias of `config cc`. Both write the `/claude` base URL.
 
 The command is connection-only. It updates `ANTHROPIC_BASE_URL`, fills the
 required non-secret `ANTHROPIC_AUTH_TOKEN` placeholder only when that key is
@@ -185,7 +190,7 @@ JSON**, so it must not contain comments:
 ```json
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+    "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
     "ANTHROPIC_AUTH_TOKEN": "dummy"
   }
 }
@@ -305,7 +310,7 @@ model_provider = "copilot-bridge"
 
 [model_providers.copilot-bridge]
 name = "copilot-bridge"
-base_url = "http://localhost:8765/codex"
+base_url = "http://localhost:8765/openai"
 wire_api = "responses"
 
 [model_providers.copilot-bridge.auth]
@@ -376,45 +381,26 @@ has no official Neon picker entry, so use the explicit model parameter.
 
 ## Point Pi at the bridge
 
-Add this provider to the `providers` object in Pi's `models.json` (normally
-`~/.pi/agent/models.json`). Start the bridge and select
-`copilot-bridge-neon/gemini-4-neon` in Pi. Change the URL port if the bridge uses
-a port other than 8765.
-
-```json
-{
-  "providers": {
-    "copilot-bridge-neon": {
-      "baseUrl": "http://localhost:8765/pi/v1",
-      "api": "openai-completions",
-      "apiKey": "copilot-bridge-local",
-      "models": [
-        {
-          "id": "gemini-4-neon",
-          "name": "Gemini 4 Neon",
-          "reasoning": true,
-          "input": ["text"],
-          "contextWindow": 1048576,
-          "maxTokens": 65536,
-          "compat": {
-            "maxTokensField": "max_tokens",
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "supportsReasoningEffort": true
-          }
-        }
-      ]
-    }
-  }
-}
-```
+Sign in with `copilot-bridge auth login`, then run the configuration command.
 
 ```powershell
-pi --model copilot-bridge-neon/gemini-4-neon --thinking low
+copilot-bridge config pi
+pi --list-models copilot-bridge
+pi --model copilot-bridge/gemini-4-neon --thinking low
 ```
 
-The bridge authorizes Copilot requests with its own stored GitHub login.
-Use one of the measured Neon reasoning efforts: `low`, `medium`, `high`, or `xhigh`.
+`config pi` writes the **Copilot Bridge** provider to `~/.pi/agent/models.json`
+or the directory specified by `PI_CODING_AGENT_DIR`. The picker lists models
+available in your Copilot catalog that have a supported bridge protocol, with
+their names, context and output limits, input types, and reasoning levels.
+Neon uses `/gemini/v1beta`, Responses models use `/openai`, and supported
+Anthropic models use `/claude`.
+
+Start the bridge before sending a prompt. Use `--port` to match its listener,
+`--dry-run` to preview the model list, or `config status` to check the configured
+port. Rerun `config pi` after changing Copilot accounts or to refresh the model
+list. It preserves other providers and migrates the documented
+`copilot-bridge-neon` entry from the retired `/pi/v1` route.
 
 ## Configuration (`appsettings.json`)
 
@@ -498,7 +484,7 @@ At startup, place these values side by side:
 The bridge uses every positive appsettings value exactly and treats `<= 0` as
 disabled. It adds no hidden headroom and never copies a bridge number into either
 client. Edit the native client settings yourself, then restart that client when
-its configuration model requires it. Running `config claude-code` or
+its configuration model requires it. Running `config cc` or
 `config codex` later preserves those behavior values.
 
 Keepalive helps only after the first genuine upstream event and only while a

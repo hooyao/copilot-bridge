@@ -17,8 +17,10 @@ internal static class ImagesEndpoint
     {
         app.MapPost("/v1/images/generations", GenerateAsync);
         app.MapPost("/v1/images/edits", EditAsync);
-        app.MapPost("/codex/images/generations", GenerateAsync);
-        app.MapPost("/codex/images/edits", EditAsync);
+        app.MapPost(ProtocolPaths.OpenAi + ProtocolPaths.Images + "/generations", GenerateAsync);
+        app.MapPost(ProtocolPaths.OpenAi + ProtocolPaths.Images + "/edits", EditAsync);
+        app.MapPost(ProtocolPaths.LegacyOpenAi + ProtocolPaths.Images + "/generations", GenerateAsync);
+        app.MapPost(ProtocolPaths.LegacyOpenAi + ProtocolPaths.Images + "/edits", EditAsync);
         return app;
     }
 
@@ -51,7 +53,8 @@ internal static class ImagesEndpoint
             using (body)
             {
                 var bytes = body.Memory;
-                if (context.Request.Path.StartsWithSegments("/codex/images")
+                if ((context.Request.Path.StartsWithSegments(ProtocolPaths.OpenAi + ProtocolPaths.Images)
+                        || context.Request.Path.StartsWithSegments(ProtocolPaths.LegacyOpenAi + ProtocolPaths.Images))
                     && MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var type)
                     && string.Equals(type.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)
                     && routes is not null

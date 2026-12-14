@@ -32,7 +32,8 @@ internal static class ClaudeCodeMessagesEndpoint
     /// <see cref="Hosting.ServeCommand"/>.</summary>
     public static IEndpointRouteBuilder MapMessages(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/cc/v1/messages", HandleAsync);
+        app.MapPost(ProtocolPaths.Claude + ProtocolPaths.Messages, HandleAsync);
+        app.MapPost(ProtocolPaths.LegacyClaude + ProtocolPaths.Messages, HandleAsync);
         return app;
     }
 

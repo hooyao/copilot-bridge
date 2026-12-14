@@ -9,8 +9,8 @@ the bridge configuration.
 ## Requirements
 ### Requirement: Config command family
 
-The CLI SHALL expose `config claude-code`, `config codex`, and `config status`.
-`config claude-code` SHALL accept `--scope global|repo`. `config codex` SHALL
+The CLI SHALL expose `config cc`, `config codex`, and `config status`.
+The legacy `config claude-code` command SHALL be an alias of `config cc`. `config cc` SHALL accept `--scope global|repo`. `config codex` SHALL
 intentionally target only the user/global `~/.codex/config.toml` baseline and
 SHALL NOT accept `--scope`; this is a bridge-command limitation, not a claim that
 Codex lacks project/profile/CLI configuration layers. All write subcommands SHALL
@@ -22,12 +22,12 @@ the global provider for a particular client process.
 
 #### Scenario: Claude Code global scope writes user settings
 
-- **WHEN** the user runs `config claude-code --scope global`
+- **WHEN** the user runs `config cc --scope global`
 - **THEN** the bridge updates only its connection-owned keys in global settings.
 
 #### Scenario: Claude Code repo scope targets the local settings file
 
-- **WHEN** the user runs `config claude-code --scope repo`
+- **WHEN** the user runs `config cc --scope repo`
 - **THEN** the bridge targets `./.claude/settings.local.json`, never the shared repo settings file.
 
 #### Scenario: Codex command is global-only
@@ -56,15 +56,15 @@ the global provider for a particular client process.
 
 The bridge SHALL derive the connection URL from `appsettings.json` `Server:Port`
 (default 8765), overridable by `--port`. The written Claude Code base URL SHALL
-be `http://localhost:{port}/cc` and the Codex `base_url` SHALL be
-`http://localhost:{port}/codex`. The derivation SHALL use the same strongly-typed
+be `http://localhost:{port}/claude` and the Codex `base_url` SHALL be
+`http://localhost:{port}/openai`. The derivation SHALL use the same strongly-typed
 options binding the server uses, not ad-hoc key reads.
 
 #### Scenario: Port comes from appsettings by default
 
 - **WHEN** `Server:Port` is 8765 and no `--port` is given
-- **THEN** the Claude Code base URL written is `http://localhost:8765/cc` and the
-  Codex base URL is `http://localhost:8765/codex`
+- **THEN** the Claude Code base URL written is `http://localhost:8765/claude` and the
+  Codex base URL is `http://localhost:8765/openai`
 
 #### Scenario: CLI port overrides appsettings
 
@@ -182,24 +182,17 @@ the planned result and write nothing.
 
 ### Requirement: Isolation from the proxy server startup path
 
-The `config` command SHALL run in a composition root that boots no web host,
-starts no Kestrel listener, and runs no hosted service. Its dependency graph
-SHALL NOT include the request pipeline, auth service, or Copilot client. Adding a
-new client configurator SHALL require only a new configurator implementation and
-its registration, with no change to the proxy server startup code.
+The `config` command SHALL run in a composition root that boots no web host, starts no Kestrel listener, and runs no hosted service. Its dependency graph SHALL exclude server and request-pipeline services. The Pi write command MAY use a short-lived authentication and Copilot client pair for model discovery. Other commands and status SHALL remain isolated from authentication and discovery.
 
 #### Scenario: Config runs without binding a port
 
-- **WHEN** any `config` subcommand runs while the bridge's default port is
-  already in use by a running server
-- **THEN** the command completes without a port-binding failure because it starts
-  no listener
+- **WHEN** any `config` subcommand runs while the bridge's default port is already in use by a running server
+- **THEN** the command completes without a port-binding failure because it starts no listener
 
 #### Scenario: Config graph excludes runtime services
 
 - **WHEN** the config composition root is built
-- **THEN** it does not resolve or construct the request pipeline, the auth
-  service, the Copilot client, or any hosted service
+- **THEN** it does not resolve or construct the request pipeline, auth service, Copilot client, or any hosted service
 
 ### Requirement: Codex discovery token command is isolated and non-secret
 
@@ -321,7 +314,7 @@ to a bridge-derived expected value and SHALL NOT make connection status drifted.
 
 #### Scenario: A non-bridge endpoint is reported as not pointed at bridge
 
-- **WHEN** a Claude Code base URL does not carry the `/cc` bridge path
+- **WHEN** a Claude Code base URL has neither `/claude` nor `/cc` as its bridge path
 - **THEN** status reports `not pointed at bridge`, not timeout drift.
 
 #### Scenario: Reports drift when appsettings port changed
@@ -438,3 +431,44 @@ The new commands SHALL preserve unrelated client settings, preview their connect
 
 - **WHEN** the bridge port changes after the client is configured
 - **THEN** `config status` reports the connection drift without printing credentials or updating any file
+
+### Requirement: Pi provider and model selection
+
+The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL write the `copilot-bridge` provider in Pi's `models.json`, located via `PI_CODING_AGENT_DIR` or the default user agent directory. The provider SHALL contain all account-discovered text models with a supported bridge protocol and sufficient published model metadata. Each row SHALL have its exact ID, display name, API, loopback base URL, input modalities, token limits, and supported reasoning choices when known.
+
+#### Scenario: The account exposes models on several protocols
+
+- **WHEN** discovery returns models for supported Gemini, Responses, and Anthropic Messages routes
+- **THEN** the models are selectable in one provider with the correct per-model API, URL, and capabilities
+- **AND** unrelated providers remain intact
+
+#### Scenario: Models from different vendors use OpenAI Responses
+
+- **WHEN** OpenAI and Microsoft MAI models have the same supported Responses API
+- **THEN** Pi uses the same bridge OpenAI Responses endpoint for those models
+
+#### Scenario: An account has access to Claude models
+
+- **WHEN** Copilot advertises a Claude model on Messages and the bridge can route its ID
+- **THEN** the model is selectable in the same provider through `/claude`
+- **AND** an account without Claude access gets no Claude entries
+
+#### Scenario: Copilot discovery cannot complete
+
+- **WHEN** the user runs `config pi` and authenticated discovery fails
+- **THEN** the command exits unsuccessfully and preserves the previous file
+
+#### Scenario: Pi uses a home-relative agent directory
+
+- **WHEN** `PI_CODING_AGENT_DIR` uses Pi's home-directory shorthand
+- **THEN** `config pi` and `config status` resolve the same `models.json` path that Pi uses
+
+#### Scenario: An existing provider uses the retired path
+
+- **WHEN** `config pi` finds the documented legacy Neon provider using the retired local Pi route
+- **THEN** it replaces the legacy entry with the current provider through the normal backup and safe-write path
+
+#### Scenario: The user previews or repeats configuration
+
+- **WHEN** the user runs `config pi --dry-run` or repeats a successful command with unchanged inputs
+- **THEN** the command reports the catalog without writing any file

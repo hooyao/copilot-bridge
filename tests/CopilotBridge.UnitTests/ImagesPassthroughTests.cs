@@ -19,14 +19,15 @@ namespace CopilotBridge.UnitTests;
 public class ImagesPassthroughTests
 {
     [Fact]
-    public async Task Images_routes_accept_post_for_standard_and_codex_base_urls()
+    public async Task Images_routes_accept_post_for_openai_and_compatible_base_urls()
     {
         var builder = WebApplication.CreateSlimBuilder();
         await using var app = builder.Build();
         app.MapImages();
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
             .OfType<RouteEndpoint>().ToArray();
-        Assert.Equal(new[] { "/codex/images/edits", "/codex/images/generations", "/v1/images/edits", "/v1/images/generations" },
+        Assert.Equal(new[] { "/codex/images/edits", "/codex/images/generations",
+            "/openai/images/edits", "/openai/images/generations", "/v1/images/edits", "/v1/images/generations" },
             routes.Select(r => r.RoutePattern.RawText).Order(StringComparer.Ordinal).ToArray());
         Assert.All(routes, route => Assert.Equal(["POST"], route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods));
     }
@@ -88,6 +89,8 @@ public class ImagesPassthroughTests
     [Theory]
     [InlineData("/codex/images/generations", "gpt-image-2.5-flare")]
     [InlineData("/codex/images/edits", "gpt-image-2.5-flare")]
+    [InlineData("/openai/images/generations", "gpt-image-2.5-flare")]
+    [InlineData("/openai/images/edits", "gpt-image-2.5-flare")]
     [InlineData("/v1/images/generations", "gpt-image-2")]
     public async Task Codex_native_model_alias_is_mapped_only_on_codex_routes(string path, string expectedModel)
     {

@@ -140,6 +140,7 @@ internal sealed class ServeHandle : IAsyncDisposable
 
     public string BaseUrl { get; }
     public string TraceDir { get; }
+    internal string BridgeExecutable => Path.Combine(_scratchDir, "copilot-bridge.exe");
 
     /// <summary>The last slice of the subprocess's stderr — the startup banner and
     /// any fatal message. Surfaced so a thin actuator test can attach it on failure

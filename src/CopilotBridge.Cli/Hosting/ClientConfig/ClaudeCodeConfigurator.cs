@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
@@ -77,6 +78,9 @@ internal sealed class ClaudeCodeConfigurator : IClientConfigurator
 
     public IReadOnlyList<ConfigScope> SupportedScopes { get; } = [ConfigScope.Global, ConfigScope.Repo];
 
+    public Task<ConfigPlan> PlanAsync(BridgeConnection connection, ConfigScope scope, CancellationToken ct) =>
+        Task.FromResult(Plan(connection, scope));
+
     public ConfigPlan Plan(BridgeConnection connection, ConfigScope scope)
     {
         var path = ResolvePath(scope);
@@ -145,12 +149,12 @@ internal sealed class ClaudeCodeConfigurator : IClientConfigurator
         var current = AsStringOrNull(env?[BaseUrlKey]);
         var authPresent = env?[AuthTokenKey] is not null;
         // "Configured for bridge" means the base URL points at THIS bridge's Claude Code
-        // route (the `/cc` prefix), not merely that ANTHROPIC_BASE_URL is set — a config
+        // routes (`/claude` and its `/cc` alias), not merely that ANTHROPIC_BASE_URL is set — a config
         // aimed at some other Anthropic-compatible endpoint must read as "not pointed at
         // bridge", not as a drifted bridge config. The port/host may legitimately differ
         // (a bridge on another port is still a bridge, just drifted), so we key off the
         // route suffix rather than the full expected URL.
-        var pointsAtBridge = current is not null && current.TrimEnd('/').EndsWith("/cc", StringComparison.Ordinal);
+        var pointsAtBridge = ProtocolPaths.IsClaudeBaseUrl(current);
 
         var details = new List<string>();
         details.Add(current is null

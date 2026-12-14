@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Pipeline.Routing;
 using Xunit;
 using Xunit.Abstractions;
@@ -12,11 +12,31 @@ namespace CopilotBridge.Playground.Headless;
 [Trait("Kind", "ClientBehavior")]
 public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
 {
-    [Fact]
-    public async Task Pi_neon_multi_tool_task_produces_client_evidence()
+    public static IEnumerable<object[]> ModelCases()
     {
-        const string model = GeminiNeon.ModelId;
-        const string provider = "copilot-bridge-neon";
+        var catalogPath = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PI_MODELS_FILE");
+        if (string.IsNullOrEmpty(catalogPath))
+        {
+            yield return [GeminiNeon.ModelId, "/gemini"];
+            yield return ["gpt-6.2-sol", "/openai"];
+            yield return ["mai-code-2", "/openai"];
+            yield break;
+        }
+
+        var catalog = JsonNode.Parse(File.ReadAllText(catalogPath))!;
+        foreach (var model in catalog["providers"]!["copilot-bridge"]!["models"]!.AsArray())
+        {
+            var id = model!["id"]!.GetValue<string>();
+            var route = new Uri(model["baseUrl"]!.GetValue<string>()).AbsolutePath;
+            yield return [id, route];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ModelCases))]
+    public async Task Pi_configured_provider_runs_multi_tool_task(string model, string route)
+    {
+        const string provider = "copilot-bridge";
         const string prompt = """
             Use the read tool to read numbers.txt. Use write to create answer.txt with the sum
             as its first line. Then use edit to append the product as a second line. Finally,
@@ -35,38 +55,42 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             CredentialStagingMode: CredentialStagingMode.PurposeBuiltDirectVersionTwo,
             BridgeBinaryDirectory: Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_NATIVE_BINARY_DIRECTORY")));
 
-        var config = new
+        var config = new ProcessStartInfo(bridge.BridgeExecutable)
         {
-            providers = new Dictionary<string, object>
-            {
-                [provider] = new
-                {
-                    baseUrl = bridge.BaseUrl + "/pi/v1",
-                    api = "openai-completions",
-                    apiKey = "copilot-bridge-local",
-                    models = new[]
-                    {
-                        new
-                        {
-                            id = model,
-                            name = "Gemini 4 Neon",
-                            reasoning = true,
-                            input = new[] { "text" },
-                            contextWindow = 1_048_576,
-                            maxTokens = 65_536,
-                            compat = new
-                            {
-                                supportsStore = false,
-                                supportsDeveloperRole = false,
-                                supportsReasoningEffort = true,
-                                maxTokensField = "max_tokens",
-                            },
-                        },
-                    },
-                },
-            },
+            WorkingDirectory = work.Path,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
         };
-        await File.WriteAllTextAsync(Path.Combine(agent.Path, "models.json"), JsonSerializer.Serialize(config));
+        var home = Environment.GetEnvironmentVariable("USERPROFILE");
+        var relativeAgentPath = string.IsNullOrEmpty(home) ? agent.Path : Path.GetRelativePath(home, agent.Path);
+        var agentOverride = Path.IsPathRooted(relativeAgentPath)
+            ? agent.Path
+            : "~/" + relativeAgentPath.Replace('\\', '/');
+        config.Environment["PI_CODING_AGENT_DIR"] = agentOverride;
+        foreach (var argument in new[] { "config", "pi", "--port",
+            new Uri(bridge.BaseUrl).Port.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+            config.ArgumentList.Add(argument);
+        using (var generate = Process.Start(config) ?? throw new InvalidOperationException("Cannot start config pi."))
+        {
+            var configOutput = generate.StandardOutput.ReadToEndAsync();
+            var configError = generate.StandardError.ReadToEndAsync();
+            using var configDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+            try
+            {
+                await generate.WaitForExitAsync(configDeadline.Token);
+            }
+            finally
+            {
+                if (!generate.HasExited) generate.Kill(entireProcessTree: true);
+            }
+            Assert.True(generate.ExitCode == 0, (await configOutput) + (await configError));
+        }
+        File.Copy(Path.Combine(agent.Path, "models.json"), Path.Combine(bridge.TraceDir, "pi-models.json"));
+        using (var http = new HttpClient())
+        using (var retired = await http.PostAsync(bridge.BaseUrl + "/pi/v1/chat/completions", null))
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, retired.StatusCode);
 
         var start = new ProcessStartInfo(pi)
         {
@@ -78,7 +102,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         };
         foreach (var argument in new[]
         {
-            "--agent-dir", agent.Path, "--model", $"{provider}/{model}", "--thinking", "low",
+            "--agent-dir", agentOverride, "--model", $"{provider}/{model}", "--thinking", "low",
             "--tools", "read,write,edit", "--no-session", "--offline", "--no-extensions",
             "--no-skills", "--no-mcp", "--print", "--mode", "json", prompt,
         })
@@ -100,7 +124,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         var answer = Path.Combine(work.Path, "answer.txt");
         if (File.Exists(answer)) File.Copy(answer, Path.Combine(bridge.TraceDir, "pi-answer.txt"));
         var manifest = BehaviorRun.Write(new BehaviorManifest(
-            CaseId: "pi-neon-multiple-tools", Client: "pi", Route: "/pi/v1", Model: model,
+            CaseId: $"pi-native-{model}-multiple-tools", Client: "pi", Route: route, Model: model,
             Scenario: ServeScenario.Passthrough, ClientExitCode: process.ExitCode,
             DurationSeconds: clock.Elapsed.TotalSeconds, TraceDir: bridge.TraceDir,
             DispatchLogPath: null, DispatchSinceUnix: 0, DispatchUntilUnix: 0,

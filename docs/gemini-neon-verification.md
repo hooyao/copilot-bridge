@@ -18,7 +18,7 @@ log verdict for the December 8 rerun.
 | Codex app-server | 0.174.0-alpha.17 | Responses to Chat Completions | `collaboration.list_agents` and two `functions.exec` custom calls dispatched and echoed. The scratch answer was correct and the turn completed. The matching log window had 157 events and no tool-router or payload fatal. The client logged a deprecation diagnostic for the harness's multi-agent config flag. |
 | Gemini CLI | 0.72.1 | GenerateContent SSE to Interactions | The generated launcher produced native requests for Neon. The client read, wrote, and read the scratch answer, then reported success. The upstream history preserved result IDs and signed thought steps. |
 | Antigravity CLI | 1.5.26 | GenerateContent SSE to Interactions | The generated launcher selected Neon through the native Gemini provider. The client reported three successful file-tool events and the correct scratch answer. |
-| Pi | 1.8.0 | Chat Completions | Client-owned events recorded four successful calls in the sequence read, write, edit, read. The scratch answer and final turn agreed. All follow-up requests replayed the corresponding tool result and opaque reasoning. |
+| Pi | 1.8.0 | GenerateContent SSE to Interactions | The generated provider selected Neon on the native Gemini gateway. Client-owned events recorded read, write, edit, and readback. Follow-up requests replayed matching tool IDs and thought signatures. |
 
 The local evidence manifests are under `tests/behavior-runs/manifests`. The
 file names identify the client, model, and test purpose. Codex app-server's
@@ -35,7 +35,7 @@ users select the exact ID explicitly.
 | Claude Code | `claude-neon-multiple-tools-20261208-101411-372.json` |
 | Gemini CLI generated config | `gemini-cli-neon-multiple-tools-20261208-100448-903.json` |
 | Antigravity CLI generated config | `antigravity-neon-multiple-tools-20261208-100520-640.json` |
-| Pi on the Windows Native AOT build | `pi-neon-multiple-tools-20261208-101833-016.json` |
+| Legacy Pi transport on the Windows Native AOT build | `pi-neon-multiple-tools-20261208-101833-016.json` |
 | Codex native GPT regression | `codex-native-shared-pipeline-20261208-101759-944.json` |
 | Gemini CLI launched with inherited API version `v1` | `gemini-cli-neon-multiple-tools-20261208-150632-545.json` |
 | Antigravity CLI launched with inherited API version `v1` | `antigravity-neon-multiple-tools-20261208-150707-547.json` |
@@ -43,7 +43,82 @@ users select the exact ID explicitly.
 | Codex CLI after historical alias validation | `codex-cli-neon-multiple-tools-20261208-150916-003.json` |
 | Codex native GPT rerun | `codex-native-shared-pipeline-20261208-150816-597.json` |
 | Claude Code after historical alias validation | `claude-neon-multiple-tools-20261208-150944-048.json` |
-| Pi rerun on the same implementation | `pi-neon-multiple-tools-20261208-151709-280.json` |
+| Legacy Pi transport rerun | `pi-neon-multiple-tools-20261208-151709-280.json` |
+
+On December 9, the standalone Windows x64 Pi executable reported version 1.8.0.
+The archive `pi-windows-x64.zip` matched the release SHA-256
+`0281e77aa0f6f0c7d7dbdc06dd1506595641fc33668bade8ab5e319d686ed879`.
+[Pi v1.8.0 release](https://github.com/earendil-works/pi/releases/tag/v1.8.0)
+
+The generated Copilot Bridge provider exposed 16 models in Pi's own model
+listing with this account. Separate live turns selected Neon, GPT-6.2 Sol, and
+Microsoft MAI Code 2 from that same provider. Each completed `read → write → edit → read`, produced
+`81` and `16031`, and ended with `stop`. Neon used `/gemini/v1beta` and
+replayed four signed tool calls and results to Interactions. GPT-6.2 Sol used
+`/openai/responses` and replayed four calls and results to Responses. MAI Code 2
+used the same route and also replayed four calls and results. The
+test account had no Claude entries.
+
+| Generated-provider case | Local manifest filename |
+| --- | --- |
+| Pi through native Gemini on Windows x64 Native AOT | `pi-native-gemini-4-neon-multiple-tools-20261209-030403-658.json` |
+| Pi through `/openai/responses` on Windows x64 Native AOT | `pi-native-gpt-6.2-sol-multiple-tools-20261209-030324-599.json` |
+| Pi with Microsoft MAI Code 2 through `/openai/responses` on Windows x64 Native AOT | `pi-native-mai-code-2-multiple-tools-20261209-030340-763.json` |
+| Codex app-server through `/openai/responses` with Neon | `codex-app-server-neon-namespaced-tools-20261209-025422-328.json` |
+| Codex app-server through `/openai/responses` with GPT-6.2 Sol | `codex-native-shared-pipeline-20261209-025450-098.json` |
+| Codex CLI through the `/codex` compatibility path | `codex-cli-neon-multiple-tools-20261209-025613-283.json` |
+| Claude Code through `/claude` with Neon | `claude-canonical-neon-multiple-tools-20261209-025644-005.json` |
+| Claude Code through the `/cc` compatibility path | `claude-neon-multiple-tools-20261209-025710-520.json` |
+
+The two canonical Codex app-server runs recorded 165 and 144 SQLite rows
+respectively with zero router or dispatch fatals. Claude Code completed
+read, write, and readback through both prefixes. The config process checks
+covered `config cc` and its `config claude-code` alias, as well as Codex's
+default and native-image configuration.
+
+## Pi catalog verification after rebasing onto main
+
+On December 14, 2026, Pi 1.8.0 listed 17 entries from the provider generated
+by the bridge rebased onto `ff015f3` (PR #104). Every listed model ran on the
+Windows x64 Native AOT build at low effort. The client logs confirmed a
+successful read, write, edit, and readback with a normal terminal event. The
+bridge traces matched all echoed tool result IDs to the corresponding calls.
+The final scratch file had `81` and `16031` on separate lines in every model's
+successful run. Neon replayed four thought signatures through Interactions.
+
+| Model | Local manifest filename |
+| --- | --- |
+| `gemini-4-neon` | `pi-native-gemini-4-neon-multiple-tools-20261214-032927-198.json` |
+| `gpt-5.3-codex` | `pi-native-gpt-5.3-codex-multiple-tools-20261214-033002-045.json` |
+| `gpt-5.4-nano` | `pi-native-gpt-5.4-nano-multiple-tools-20261214-033041-868.json` |
+| `gpt-5.6-luna` | `pi-native-gpt-5.6-luna-multiple-tools-20261214-033055-443.json` |
+| `gpt-5.6-sol` | `pi-native-gpt-5.6-sol-multiple-tools-20261214-032855-598.json` |
+| `gpt-5.6-sol-fast` | `pi-native-gpt-5.6-sol-fast-multiple-tools-20261214-033144-234.json` |
+| `gpt-6-astra` | `pi-native-gpt-6-astra-multiple-tools-20261214-032843-282.json` |
+| `gpt-6-luna` | `pi-native-gpt-6-luna-multiple-tools-20261214-032949-478.json` |
+| `gpt-6-sol` | `pi-native-gpt-6-sol-multiple-tools-20261214-032939-057.json` |
+| `gpt-6.1-sol` | `pi-native-gpt-6.1-sol-multiple-tools-20261214-033157-820.json` |
+| `gpt-6.1-terra` | `pi-native-gpt-6.1-terra-multiple-tools-20261214-033029-495.json` |
+| `gpt-6.2-astra` | `pi-native-gpt-6.2-astra-multiple-tools-20261214-033132-255.json` |
+| `gpt-6.2-sol` | `pi-native-gpt-6.2-sol-multiple-tools-20261214-032802-531.json` |
+| `gpt-6.3-astra` | `pi-native-gpt-6.3-astra-multiple-tools-20261214-033015-038.json` |
+| `mai-code-1.1-flash` | `pi-native-mai-code-1.1-flash-multiple-tools-20261214-033051-251.json` |
+| `mai-code-2` | `pi-native-mai-code-2-multiple-tools-20261214-033112-737.json` |
+| `mai-code-2-flash` | `pi-native-mai-code-2-flash-multiple-tools-20261214-032826-715.json` |
+
+GPT-6.2 Astra recovered from an initial file-not-found result and completed
+within the same turn. MAI Code 1.1 Flash replayed all four tool results but
+wrote an incorrect product on its first run. A second run on the same build
+wrote the correct answer and verified both lines. Its first-run manifest is
+`pi-native-mai-code-1.1-flash-multiple-tools-20261214-032813-399.json`.
+
+The test subscription did not expose Claude models, so Pi through native
+Anthropic Messages remains unverified. The generated catalog uses the signed-in
+account's entitlements, and offline tests cover Claude discovery and routing.
+
+To repeat the full matrix, set `COPILOT_BRIDGE_TEST_PI_MODELS_FILE` to a
+`pi-models.json` artifact captured by a Pi behavior run. This file selects
+the cases. Each case runs `config pi` again against the live account.
 
 ## Build and regression evidence
 
@@ -108,7 +183,8 @@ dotnet test tests/CopilotBridge.Playground --filter 'FullyQualifiedName~Claude_C
   effort. It rejected `none`, `minimal`, `max`, and `ultra`. Claude Code and
   Codex expose supported text and local-tool semantics on this route. The
   captured tool replays succeeded without sending Chat reasoning state across
-  these translated edges. Pi carries the native Chat reasoning state verbatim.
+  these translated edges. Pi now replays Neon thought signatures through the
+  native Gemini protocol.
 - Translated Chat requests carry complete text and tool history. Neon rejects
   Responses conversation references, server-side persistence, and background
   execution. The tested Codex defaults `context: all_turns` and `summary: auto`

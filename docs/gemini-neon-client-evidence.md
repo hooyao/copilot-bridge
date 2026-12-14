@@ -101,6 +101,14 @@ Interactions requests selected `gemini-4-neon`.
 
 ## Pi 1.8.0
 
+The following events were captured on December 8 with the legacy Chat
+Completions configuration. The December 9 rerun used `config pi` and the
+native Gemini gateway. Its four successful tool events were `read`,
+`write`, `edit`, and `read`, followed by a normal stop. The matching
+Interactions history contained four function calls, four results, and four
+thought signatures. A second run selected GPT-6.2 Sol from the same provider
+and completed the same tool chain through Responses.
+
 The client emitted four `tool_execution_end` events with matching start
 events and `isError = false`.
 

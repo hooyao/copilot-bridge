@@ -1,3 +1,4 @@
+using CopilotBridge.Cli.Pipeline.Routing;
 using Tomlyn.Syntax;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
@@ -41,9 +42,7 @@ internal static class CodexTimeoutReader
         }
     }
 
-    public static CodexTimeoutSnapshot Read(
-        string? pathOverride = null,
-        string expectedBaseUrlSuffix = "/codex")
+    public static CodexTimeoutSnapshot Read(string? pathOverride = null)
     {
         var path = pathOverride ?? DefaultConfigPath;
         try
@@ -73,8 +72,7 @@ internal static class CodexTimeoutReader
                         : $"[{ProviderTable}].name is {providerName}, not {ManagedProvider}");
 
             var baseUrl = FindTableString(table, "base_url");
-            if (baseUrl is null
-                || !baseUrl.TrimEnd('/').EndsWith(expectedBaseUrlSuffix, StringComparison.Ordinal))
+            if (!ProtocolPaths.IsOpenAiBaseUrl(baseUrl))
                 return Unknown(path, $"[{ProviderTable}] is not pointed at this bridge");
 
             if (!string.Equals(FindTableString(table, "wire_api"), "responses", StringComparison.Ordinal))

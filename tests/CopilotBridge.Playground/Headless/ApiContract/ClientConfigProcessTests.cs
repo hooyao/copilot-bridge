@@ -37,7 +37,7 @@ public sealed class ClientConfigProcessTests
         Assert.True(result.ExitCode == 0, result.Stderr);
         var config = File.ReadAllText(path);
         Assert.Contains("model_provider = \"copilot-bridge-native-images\"", config);
-        Assert.Contains("base_url = \"http://localhost:19001/codex\"", config);
+        Assert.Contains("base_url = \"http://localhost:19001/openai\"", config);
         Assert.Contains("requires_openai_auth = true", config);
         Assert.Contains("enable_request_compression = false", config);
         Assert.Contains("command = \"preserved-helper\"", config);
@@ -71,8 +71,10 @@ public sealed class ClientConfigProcessTests
         Assert.False(File.Exists(path + ".bak"));
     }
 
-    [Fact]
-    public async Task Real_config_commands_preserve_every_client_behavior_field()
+    [Theory]
+    [InlineData("cc")]
+    [InlineData("claude-code")]
+    public async Task Real_config_commands_preserve_every_client_behavior_field(string claudeCommand)
     {
         var bridge = ServeProcess.LocateBridgeExecutable();
         if (!bridge.Contains(
@@ -105,7 +107,7 @@ public sealed class ClientConfigProcessTests
 
         var claude = await RunCliAsync(
             bridge,
-            ["config", "claude-code", "--scope", "global", "--port", "19001"],
+            ["config", claudeCommand, "--scope", "global", "--port", "19001"],
             new Dictionary<string, string?>
             {
                 ["COPILOT_BRIDGE_TEST_CLAUDE_SETTINGS_PATH"] = claudePath,
@@ -113,9 +115,10 @@ public sealed class ClientConfigProcessTests
         _output.WriteLine(claude.Stdout);
         _output.WriteLine(claude.Stderr);
         Assert.Equal(0, claude.ExitCode);
+        Assert.Contains("Configuring claude-code (global scope)", claude.Stdout);
 
         var env = JsonNode.Parse(File.ReadAllText(claudePath))!["env"]!;
-        Assert.Equal("http://localhost:19001/cc", (string?)env["ANTHROPIC_BASE_URL"]);
+        Assert.Equal("http://localhost:19001/claude", (string?)env["ANTHROPIC_BASE_URL"]);
         Assert.Equal("user-token-secret", (string?)env["ANTHROPIC_AUTH_TOKEN"]);
         Assert.Equal("111111", (string?)env["CLAUDE_STREAM_IDLE_TIMEOUT_MS"]);
         Assert.Equal("222222", (string?)env["CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS"]);
@@ -162,6 +165,7 @@ public sealed class ClientConfigProcessTests
         Assert.Equal(0, codex.ExitCode);
 
         var merged = File.ReadAllText(codexPath).ReplaceLineEndings("\n");
+        Assert.Contains("base_url = \"http://localhost:19001/openai\"", merged);
         Assert.Contains("model = \"gpt-user-choice\"", merged);
         Assert.Contains("stream_idle_timeout_ms = 444444 # preserve idle", merged);
         Assert.Contains("request_max_retries = 1", merged);

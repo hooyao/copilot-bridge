@@ -11,11 +11,14 @@ public sealed class NativeCodexContextWindowErrorAdapterTests
     private const string Confirmed =
         "{\"error\":{\"message\":\"Your input exceeds the context window of this model. Please adjust your input and try again.\",\"code\":\"invalid_request_body\"}}";
 
-    [Fact]
-    public void ExactStreamingCodexRejectionCreatesBoundedNativeFailure()
+    [Theory]
+    [InlineData("/codex/responses")]
+    [InlineData("/openai/responses")]
+    [InlineData("/openai/responses/")]
+    public void ExactStreamingCodexRejectionCreatesBoundedNativeFailure(string path)
     {
         var adapted = NativeCodexContextWindowErrorAdapter.TryCreate(
-            "/codex/responses",
+            path,
             BackendVendor.CopilotResponses,
             400,
             streaming: true,

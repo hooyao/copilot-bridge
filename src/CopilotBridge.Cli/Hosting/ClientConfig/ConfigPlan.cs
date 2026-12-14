@@ -1,9 +1,9 @@
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
 /// <summary>
-/// The pure result of a configurator's <c>Plan</c> step: the exact bytes that
+/// The result of a configurator's <c>PlanAsync</c> step: the exact bytes that
 /// <c>Apply</c> will write, plus enough metadata to print a useful <c>--dry-run</c>.
-/// Computing this performs no filesystem writes, which is what makes <c>--dry-run</c>
+/// Planning does not write the client file, which makes <c>--dry-run</c>
 /// free and idempotence testable (same inputs → same <see cref="NewContent"/>).
 /// </summary>
 /// <param name="ClientId">The configurator that produced this plan (e.g.

@@ -22,8 +22,10 @@ internal static class ConfigCommand
     /// <param name="dryRun">When true, print the planned result and write nothing.</param>
     /// <param name="showContent">When true (and <paramref name="dryRun"/>), also print
     /// the full merged file content. Off by default so preserved secrets are not echoed.</param>
-    public static int Configure(string clientId, ConfigScope scope, int? cliPort, bool dryRun,
-        bool showContent = false, bool nativeImages = false)
+    /// <param name="nativeImages">Select the Codex native image configuration.</param>
+    /// <param name="ct">Cancels configuration planning.</param>
+    public static async Task<int> ConfigureAsync(string clientId, ConfigScope scope, int? cliPort, bool dryRun,
+        bool showContent = false, bool nativeImages = false, CancellationToken ct = default)
     {
         if (cliPort is { } p && p is < 1 or > 65535)
         {
@@ -55,7 +57,8 @@ internal static class ConfigCommand
         {
             plan = nativeImages && configurator is CodexConfigurator codex
                 ? codex.PlanNativeImages(connection, scope)
-                : configurator.Plan(connection, scope);
+                : await configurator.PlanAsync(connection, scope, ct);
+            ct.ThrowIfCancellationRequested();
         }
         catch (Exception ex)
         {

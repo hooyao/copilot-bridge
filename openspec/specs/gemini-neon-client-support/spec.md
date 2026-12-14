@@ -4,11 +4,10 @@
 
 Define the bridge's Gemini 4 Neon routes, protocol fidelity, and real-client
 verification for Codex, Claude Code, Gemini CLI, Antigravity CLI, and Pi.
-
 ## Requirements
 ### Requirement: Exact model routing and authorization
 
-The bridge SHALL make `gemini-4-neon` available by explicit selection on supported client routes. For Codex and Claude Code, routing SHALL resolve the target after configured location rules run. The upstream request SHALL name the resolved exact model and use the bridge's existing Copilot authentication. The Gemini and Pi entry points SHALL accept only their documented operations and supported model IDs.
+The bridge SHALL make `gemini-4-neon` available by explicit selection on supported client routes. For Codex and Claude Code, routing SHALL resolve the target after configured location rules run. The upstream request SHALL name the resolved exact model and use the bridge's existing Copilot authentication. The Gemini entry point SHALL accept only its documented operations and supported model IDs.
 
 #### Scenario: A location selects Neon
 
@@ -18,7 +17,7 @@ The bridge SHALL make `gemini-4-neon` available by explicit selection on support
 
 #### Scenario: An unsupported model is selected on a new route
 
-- **WHEN** a request on `/gemini` or `/pi/v1` names a model outside the supported set
+- **WHEN** a request on `/gemini` names a model outside the supported set
 - **THEN** the bridge returns a client-format model error before any upstream inference request
 
 #### Scenario: Copilot rejects the model for this account
@@ -98,18 +97,23 @@ The bridge SHALL serve the supported Gemini CLI's native Gemini Developer API th
 
 ### Requirement: Pi custom provider
 
-The bridge SHALL supply a documented Pi custom provider using its `openai-completions` API and `POST /pi/v1/chat/completions` for Neon. After validating the request envelope and model, it SHALL preserve the accepted Chat Completions payload, status, JSON or SSE body, function fields, native reasoning state, and application errors across the transport. Client authentication headers SHALL remain local.
+The bridge SHALL configure Pi's `google-generative-ai` API for Neon with the shared native Gemini gateway at `/gemini/v1beta`. The gateway SHALL use existing Copilot authentication and preserve supported text, local tool call and result associations, and signatures through native Gemini replay.
 
 #### Scenario: Pi replays Copilot tool history
 
-- **WHEN** Pi receives a streamed function call, executes it, and posts the result with its assistant history
-- **THEN** the corresponding IDs, arguments, outputs, and any Pi-echoed opaque reasoning reach Copilot without Chat Completions schema changes
-- **AND** the final response is consumable by Pi
+- **WHEN** Pi selects Neon and executes local tools from native Gemini SSE
+- **THEN** Pi posts the results to the Gemini gateway with matching call IDs and signatures
+- **AND** Copilot receives the corresponding function calls and results and Pi consumes the final response
 
 #### Scenario: Copilot returns an application error
 
-- **WHEN** Copilot returns a non-2xx response for a valid Pi route request
-- **THEN** Pi receives the upstream status and error body, subject to the existing Copilot authentication recovery behavior
+- **WHEN** Copilot returns a non-2xx response for a valid Pi request to the Gemini gateway
+- **THEN** Pi receives the upstream status and a Gemini error envelope with the provider's error message, subject to the existing Copilot authentication recovery behavior
+
+#### Scenario: The retired Pi inference route is requested
+
+- **WHEN** a request targets `POST /pi/v1/chat/completions`
+- **THEN** the bridge does not route the request to inference
 
 ### Requirement: Translation fidelity and request isolation
 

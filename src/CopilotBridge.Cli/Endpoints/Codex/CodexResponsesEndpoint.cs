@@ -38,7 +38,8 @@ internal static class CodexResponsesEndpoint
 
     public static IEndpointRouteBuilder MapCodexResponses(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/codex/responses", HandleAsync);
+        app.MapPost(ProtocolPaths.OpenAi + ProtocolPaths.Responses, HandleAsync);
+        app.MapPost(ProtocolPaths.LegacyOpenAi + ProtocolPaths.Responses, HandleAsync);
         return app;
     }
 

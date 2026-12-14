@@ -29,7 +29,8 @@ internal static class ClaudeCodeCountTokensEndpoint
 {
     public static IEndpointRouteBuilder MapCountTokens(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/cc/v1/messages/count_tokens", HandleAsync);
+        app.MapPost(ProtocolPaths.Claude + ProtocolPaths.CountTokens, HandleAsync);
+        app.MapPost(ProtocolPaths.LegacyClaude + ProtocolPaths.CountTokens, HandleAsync);
         return app;
     }
 
