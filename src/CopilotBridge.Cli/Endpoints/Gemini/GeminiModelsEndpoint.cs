@@ -66,8 +66,7 @@ internal static class GeminiModelsEndpoint
         try
         {
             var models = await copilot.GetModelsAsync(ct);
-            return models.Data.FirstOrDefault(model => model.Id == GeminiNeon.ModelId
-                && model.SupportedEndpoints?.Contains(InteractionsPath, StringComparer.Ordinal) == true);
+            return models.Data.FirstOrDefault(GeminiNeon.SupportsNativeGateway);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {

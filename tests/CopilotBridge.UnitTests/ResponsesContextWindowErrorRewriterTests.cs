@@ -13,8 +13,10 @@ public sealed class ResponsesContextWindowErrorRewriterTests
     private const string Confirmed =
         "{\"error\":{\"message\":\"Your input exceeds the context window of this model. Please adjust your input and try again.\",\"code\":\"invalid_request_body\"}}";
 
-    [Fact]
-    public void ExactSmallCcResponses400_RewritesDespiteTextPlainContentType()
+    [Theory]
+    [InlineData("/cc/v1/messages")]
+    [InlineData("/claude/v1/messages")]
+    public void ExactSmallCcResponses400_RewritesDespiteTextPlainContentType(string path)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -23,7 +25,7 @@ public sealed class ResponsesContextWindowErrorRewriterTests
         };
 
         var rewritten = ResponsesContextWindowErrorRewriter.TryRewrite(
-            "/cc/v1/messages", BackendVendor.CopilotResponses, 400,
+            path, BackendVendor.CopilotResponses, 400,
             Encoding.UTF8.GetBytes(Confirmed), headers, out var body);
 
         Assert.True(rewritten);

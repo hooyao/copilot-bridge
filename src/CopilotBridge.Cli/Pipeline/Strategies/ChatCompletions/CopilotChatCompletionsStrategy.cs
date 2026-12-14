@@ -25,7 +25,7 @@ internal sealed class CopilotChatCompletionsStrategy(
 
     public async Task ForwardAsync()
     {
-        var codex = context.Request.Path.StartsWith("/codex/", StringComparison.OrdinalIgnoreCase);
+        var codex = ProtocolPaths.IsResponses(context.Request.Path);
         var output = context.Response;
         byte[] data;
         ChatToolCatalog tools;

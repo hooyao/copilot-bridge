@@ -1,3 +1,5 @@
+using CopilotBridge.Cli.Pipeline.Routing;
+
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
 /// <summary>
@@ -11,10 +13,10 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 internal sealed record BridgeConnection(int Port)
 {
     /// <summary>Base URL Claude Code points <c>ANTHROPIC_BASE_URL</c> at.</summary>
-    public string ClaudeCodeBaseUrl => $"http://localhost:{Port}/cc";
+    public string ClaudeCodeBaseUrl => $"http://localhost:{Port}{ProtocolPaths.Claude}";
 
     /// <summary>Base URL the Codex provider block points <c>base_url</c> at.</summary>
-    public string CodexBaseUrl => $"http://localhost:{Port}/codex";
+    public string CodexBaseUrl => $"http://localhost:{Port}{ProtocolPaths.OpenAi}";
 
     public string GeminiBaseUrl => $"http://localhost:{Port}/gemini";
 }

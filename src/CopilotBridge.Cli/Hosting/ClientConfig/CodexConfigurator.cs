@@ -34,6 +34,9 @@ internal sealed class CodexConfigurator : IClientConfigurator
 
     public IReadOnlyList<ConfigScope> SupportedScopes { get; } = [ConfigScope.Global];
 
+    public Task<ConfigPlan> PlanAsync(BridgeConnection connection, ConfigScope scope, CancellationToken ct) =>
+        Task.FromResult(Plan(connection, scope));
+
     public ConfigPlan Plan(BridgeConnection connection, ConfigScope scope)
     {
         var path = ResolvePath();

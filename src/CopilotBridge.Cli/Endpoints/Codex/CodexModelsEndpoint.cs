@@ -3,6 +3,7 @@ using CopilotBridge.Cli.Catalogs.Codex;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.Codex;
+using CopilotBridge.Cli.Pipeline.Routing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -19,7 +20,8 @@ internal static class CodexModelsEndpoint
         if (!app.ServiceProvider.GetRequiredService<IOptions<CodexModelCatalogOptions>>().Value.Enabled)
             return app;
 
-        app.MapGet("/codex/models", HandleAsync);
+        app.MapGet(ProtocolPaths.OpenAi + ProtocolPaths.OpenAiModels, HandleAsync);
+        app.MapGet(ProtocolPaths.LegacyOpenAi + ProtocolPaths.OpenAiModels, HandleAsync);
         return app;
     }
 

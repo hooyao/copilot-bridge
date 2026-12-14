@@ -123,19 +123,20 @@ internal static class RootCli
             DefaultValueFactory = _ => ConfigScope.Global,
         };
 
-        var configClaudeCode = new Command("claude-code",
+        var configClaudeCode = new Command("cc",
             "Point Claude Code at the bridge; update connection/auth only and preserve all behavior settings");
+        configClaudeCode.Aliases.Add("claude-code");
         configClaudeCode.Options.Add(scopeOption);
         configClaudeCode.Options.Add(configPortOption);
         configClaudeCode.Options.Add(dryRunOption);
         configClaudeCode.Options.Add(showContentOption);
-        configClaudeCode.SetAction((parseResult, _) => Task.FromResult(
-            ConfigCommand.Configure(
-                "claude-code",
+        configClaudeCode.SetAction((parseResult, ct) =>
+            ConfigCommand.ConfigureAsync(
+                "cc",
                 parseResult.GetValue(scopeOption),
                 parseResult.GetValue(configPortOption),
                 parseResult.GetValue(dryRunOption),
-                parseResult.GetValue(showContentOption))));
+                parseResult.GetValue(showContentOption), ct: ct));
 
         // This bridge command intentionally edits only the user/global baseline.
         // Codex may apply higher-precedence project/profile/CLI layers later, so no
@@ -150,14 +151,14 @@ internal static class RootCli
         configCodex.Options.Add(dryRunOption);
         configCodex.Options.Add(showContentOption);
         configCodex.Options.Add(nativeImagesOption);
-        configCodex.SetAction((parseResult, _) => Task.FromResult(
-            ConfigCommand.Configure(
+        configCodex.SetAction((parseResult, ct) =>
+            ConfigCommand.ConfigureAsync(
                 "codex",
                 ConfigScope.Global,
                 parseResult.GetValue(configPortOption),
                 parseResult.GetValue(dryRunOption),
                 parseResult.GetValue(showContentOption),
-                parseResult.GetValue(nativeImagesOption))));
+                parseResult.GetValue(nativeImagesOption), ct));
 
         var configStatus = new Command("status",
             "Show connection/auth drift and observe client behavior values without rewriting them");
@@ -172,15 +173,16 @@ internal static class RootCli
         {
             ("gemini-cli", "Configure Gemini CLI and generate a scoped bridge launcher"),
             ("antigravity", "Generate a scoped bridge launcher for Antigravity CLI (agy)"),
+            ("pi", "Configure the Copilot Bridge provider and its available models in Pi"),
         })
         {
-            var configGemini = new Command(clientId, description);
-            configGemini.Options.Add(configPortOption);
-            configGemini.Options.Add(dryRunOption);
-            configGemini.SetAction((parseResult, _) => Task.FromResult(
-                ConfigCommand.Configure(clientId, ConfigScope.Global,
-                    parseResult.GetValue(configPortOption), parseResult.GetValue(dryRunOption))));
-            configCommand.Subcommands.Add(configGemini);
+            var configClient = new Command(clientId, description);
+            configClient.Options.Add(configPortOption);
+            configClient.Options.Add(dryRunOption);
+            configClient.SetAction((parseResult, ct) =>
+                ConfigCommand.ConfigureAsync(clientId, ConfigScope.Global,
+                    parseResult.GetValue(configPortOption), parseResult.GetValue(dryRunOption), ct: ct));
+            configCommand.Subcommands.Add(configClient);
         }
         configCommand.Subcommands.Add(configStatus);
 

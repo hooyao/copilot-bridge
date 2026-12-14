@@ -69,7 +69,7 @@ internal sealed class CopilotResponsesStrategy : IUpstreamStrategy<MessagesReque
             ctx.Request.Body, _profiles, filterRecursiveAgentTool, out var removedAgentTool,
             out var downgradedImageOnUnknownModel, out var requestMutations);
         CodexPlaintextCollaboration? collaboration = null;
-        if (_collaborationOptions.Enabled && ctx.Request.Path.StartsWith("/codex/", StringComparison.OrdinalIgnoreCase))
+        if (_collaborationOptions.Enabled && ProtocolPaths.IsResponses(ctx.Request.Path))
         {
             collaboration = new CodexPlaintextCollaboration();
             body = collaboration.PrepareRequest(body);
@@ -180,8 +180,7 @@ internal sealed class CopilotResponsesStrategy : IUpstreamStrategy<MessagesReque
             var keepAliveSeconds = IsStreamingClientRoute(ctx.Request.Path)
                 ? _timeout.KeepAliveIntervalSeconds
                 : 0;
-            var preserveNativeEvents = ctx.Request.Path.StartsWith(
-                "/codex/", StringComparison.OrdinalIgnoreCase);
+            var preserveNativeEvents = ProtocolPaths.IsResponses(ctx.Request.Path);
             if (preserveNativeEvents)
                 ctx.Response.NativeResponsesEvents = new NativeResponsesEventLedger();
             ctx.Response.EventStream = TranslateStreamAsync(
@@ -270,8 +269,7 @@ internal sealed class CopilotResponsesStrategy : IUpstreamStrategy<MessagesReque
     /// unambiguous protocol signals.
     /// </remarks>
     private static bool IsStreamingClientRoute(string path) =>
-        path.StartsWith("/cc/", StringComparison.OrdinalIgnoreCase)
-        || path.StartsWith("/codex/", StringComparison.OrdinalIgnoreCase);
+        ProtocolPaths.IsAnthropic(path) || ProtocolPaths.IsResponses(path);
 
     private async IAsyncEnumerable<SseItem<string>> TranslateStreamAsync(
         HttpResponseMessage resp,

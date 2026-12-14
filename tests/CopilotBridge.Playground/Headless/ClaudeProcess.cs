@@ -105,7 +105,7 @@ internal static class ClaudeProcess
         foreach (var a in args) psi.ArgumentList.Add(a);
         // --bare requires API key auth; bridge ignores the value, but Claude Code
         // refuses to start without one set.
-        psi.Environment["ANTHROPIC_BASE_URL"] = inv.BridgeBaseUrl + "/cc";
+        psi.Environment["ANTHROPIC_BASE_URL"] = inv.AnthropicBaseUrl ?? inv.BridgeBaseUrl + "/cc";
         psi.Environment["ANTHROPIC_API_KEY"] = "dummy-bridge-bypass";
         if (inv.ClaudeConfigDir is not null)
             psi.Environment["CLAUDE_CONFIG_DIR"] = inv.ClaudeConfigDir;

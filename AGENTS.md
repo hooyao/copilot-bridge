@@ -169,15 +169,24 @@ Point Claude Code at the bridge via `.claude/settings.local.json`:
 
 ```jsonc
 { "env": {
-  "ANTHROPIC_BASE_URL": "http://localhost:8765/cc",
+  "ANTHROPIC_BASE_URL": "http://localhost:8765/claude",
   "ANTHROPIC_AUTH_TOKEN": "dummy",
   "ANTHROPIC_MODEL": "claude-sonnet-4.6"
 }}
 ```
 
-The `/cc` suffix is the Claude Code URL prefix — don't omit it.
+Use the `/claude` suffix for Anthropic Messages. Existing `/cc` URLs continue
+to work.
 
 ## Architecture map — where to read
+
+- **HTTP endpoints are grouped by API protocol.** `/claude` serves Anthropic
+  Messages, `/openai` serves OpenAI APIs, and `/gemini` serves the Gemini
+  Developer API. The historical `/cc` and `/codex` paths remain aliases.
+  Route models by their verified
+  wire format regardless of vendor. Microsoft's Responses-compatible MAI
+  models share the OpenAI Responses endpoint. Clients such as Pi reuse these
+  endpoints through configured providers.
 
 > **This project plans and tracks work with OpenSpec.** For *current* work —
 > what's proposed, in progress, or pending implementation — read

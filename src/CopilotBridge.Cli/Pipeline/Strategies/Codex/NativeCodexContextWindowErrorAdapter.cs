@@ -1,5 +1,6 @@
 using System.Net.ServerSentEvents;
 using CopilotBridge.Cli.Models;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Pipeline.Strategies.Codex;
 
@@ -20,7 +21,7 @@ internal static class NativeCodexContextWindowErrorAdapter
     {
         failed = default;
         if (!streaming
-            || !string.Equals(path, "/codex/responses", StringComparison.OrdinalIgnoreCase)
+            || !ProtocolPaths.IsResponses(path)
             || !ResponsesContextWindowErrorClassifier.IsConfirmed(vendor, status, body))
             return false;
 

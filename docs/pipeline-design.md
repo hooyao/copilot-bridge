@@ -78,11 +78,13 @@ two backend shapes Copilot exposes. M1 ships with one client (Claude Code) and
 one backend route (Copilot Anthropic), but the architecture is built for the
 full set:
 
-- Client protocols and URL prefixes:
-  - Claude Code (Anthropic Messages API) on `/cc/...`
-  - Codex (OpenAI Responses) on `/codex/...`
-  - Gemini CLI and Antigravity CLI (Gemini Developer API) on `/gemini/...`
-  - Pi (OpenAI Chat Completions) on `/pi/v1/...`
+- Inference endpoints are grouped by API protocol:
+  - Anthropic Messages on `/claude/...`, with `/cc/...` as an alias
+  - OpenAI Responses and Images on `/openai/...`, with `/codex/...` as an alias
+  - Gemini Developer API on `/gemini/...`
+  - Pi's Copilot Bridge provider selects a protocol per model. The model vendor
+    does not determine the endpoint. Copilot's Microsoft MAI models use the
+    OpenAI Responses format and share the Responses endpoint with OpenAI models.
 - Copilot generation surfaces:
   - Copilot Anthropic at `/v1/messages`
   - Copilot OpenAI at `/responses` and `/chat/completions`
@@ -742,14 +744,13 @@ internal interface IClientOutboundAdapter<TIR>
 }
 ```
 
-Adapter pairs are registered per (client) and per pipeline; the endpoint
-handler picks the right pair based on its URL prefix:
+Adapter pairs are registered per protocol and pipeline. The endpoint handler
+picks the pair for its URL prefix:
 
 ```
-/cc/v1/messages    → ClaudeCode adapters (identity for Anthropic shape == IR)
-/codex/responses   → Codex adapters (translate Responses shape ↔ IR)
-/gemini/v1beta/... → Gemini adapters (translate GenerateContent ↔ Interactions)
-/pi/v1/...         → Chat Completions transport
+/claude/v1/messages → ClaudeCode adapters (identity for Anthropic shape == IR)
+/openai/responses   → Codex adapters (translate Responses shape ↔ IR)
+/gemini/v1beta/...  → Gemini adapters (translate GenerateContent ↔ Interactions)
 ```
 
 Strategy-side translators (IR ↔ backend shape) are an internal concern of the
@@ -2122,30 +2123,29 @@ At runtime the endpoint resolves exact official source bytes through memory,
 persistent disk, then anonymous GitHub; overlays exact-slug live Copilot facts;
 and degrades independently in each layer as described in §4.9.
 
-## 8. Per-client URL prefixes
+## 8. Protocol URL prefixes
 
-Each client is mounted on its own URL prefix. This eliminates body sniffing
-entirely — the URL **is** the client identity.
+Each prefix selects an API protocol. The canonical and legacy paths dispatch
+to the same handlers. Pi chooses the corresponding base URL per model.
 
-| Prefix | Client | Inbound shape | Endpoints |
+| Prefix | Compatibility prefix | Inbound shape | Endpoints |
 | --- | --- | --- | --- |
-| `/cc/v1/...` | Claude Code | Anthropic Messages | `messages`, `messages/count_tokens`, `models` |
-| `/codex/...` (M3+) | Codex | OpenAI Responses + Codex metadata | `POST responses`, `GET models?client_version=...` |
-| `/gemini/v1beta/...` | Gemini CLI, Antigravity CLI | Gemini Developer API | `GET models`, `GET models/{model}`, `models/{model}:generateContent`, `:streamGenerateContent?alt=sse`, `:countTokens` |
-| `/pi/v1/...` | Pi | OpenAI Chat Completions | `POST chat/completions` |
+| `/claude/v1/...` | `/cc/v1/...` | Anthropic Messages | `messages`, `messages/count_tokens`, `models` |
+| `/openai/...` | `/codex/...` | OpenAI Responses and Images, plus Codex metadata | `POST responses`, `POST images/...`, `GET models?client_version=...` |
+| `/gemini/v1beta/...` | | Gemini Developer API | `GET models`, `GET models/{model}`, `models/{model}:generateContent`, `:streamGenerateContent?alt=sse`, `:countTokens` |
 
 `Endpoints/` becomes shape-organized:
 
 ```
 Endpoints/
   ClaudeCode/
-    ClaudeCodeMessagesEndpoint.cs            # POST /cc/v1/messages
-    ClaudeCodeCountTokensEndpoint.cs         # POST /cc/v1/messages/count_tokens
-    ClaudeCodeModelsEndpoint.cs              # GET  /cc/v1/models
+    ClaudeCodeMessagesEndpoint.cs            # POST /claude/v1/messages
+    ClaudeCodeCountTokensEndpoint.cs         # POST /claude/v1/messages/count_tokens
+    ClaudeCodeModelsEndpoint.cs              # GET  /claude/v1/models
     ClaudeCodeEndpoints.Map(app);            # registers all of the above
   Codex/                                     # M3+
-    CodexResponsesEndpoint.cs                # POST /codex/responses
-    CodexModelsEndpoint.cs                   # GET  /codex/models?client_version=...
+    CodexResponsesEndpoint.cs                # POST /openai/responses
+    CodexModelsEndpoint.cs                   # GET  /openai/models?client_version=...
 ```
 
 Configuration impact: Claude Code's `ANTHROPIC_BASE_URL` environment variable

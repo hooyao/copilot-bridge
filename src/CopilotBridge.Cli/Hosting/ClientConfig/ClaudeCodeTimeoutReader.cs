@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
@@ -72,13 +73,11 @@ internal static class ClaudeCodeTimeoutReader
 
     public static ClientTimeoutSnapshot Read(
         string? settingsPath = null,
-        string expectedBaseUrlSuffix = "/cc",
         string? installedVersion = null) =>
-        ReadFile(settingsPath ?? DefaultSettingsPath, expectedBaseUrlSuffix, installedVersion);
+        ReadFile(settingsPath ?? DefaultSettingsPath, installedVersion);
 
     private static ClientTimeoutSnapshot ReadFile(
         string path,
-        string expectedBaseUrlSuffix,
         string? installedVersion)
     {
         string text;
@@ -99,8 +98,7 @@ internal static class ClaudeCodeTimeoutReader
 
         var env = root["env"] as JsonObject;
         var baseUrl = AsStringOrNull(env?["ANTHROPIC_BASE_URL"]);
-        if (baseUrl is null
-            || !baseUrl.TrimEnd('/').EndsWith(expectedBaseUrlSuffix, StringComparison.Ordinal))
+        if (!ProtocolPaths.IsClaudeBaseUrl(baseUrl))
             return Unknown(path, "settings file is not pointed at this bridge");
 
         var streamPresent = TryGet(env, ClaudeCodeTimeoutPolicy.StreamIdleKey, out var streamNode);

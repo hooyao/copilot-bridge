@@ -8,7 +8,7 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 /// command dispatcher or the proxy server.
 /// </summary>
 /// <remarks>
-/// The contract is deliberately split into a pure <see cref="Plan"/> (compute the
+/// The contract is deliberately split into <see cref="PlanAsync"/> (compute the
 /// intended file content, no I/O) and an effectful <see cref="Apply"/> (backup +
 /// write). This makes <c>--dry-run</c> free (print the plan, never apply) and
 /// idempotence testable (same inputs → same plan → same bytes). <see cref="Read"/>
@@ -17,21 +17,20 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 internal interface IClientConfigurator
 {
     /// <summary>Stable id used on the command line and in status output
-    /// (e.g. <c>"claude-code"</c>, <c>"codex"</c>).</summary>
+    /// (e.g. <c>"cc"</c>, <c>"codex"</c>).</summary>
     string ClientId { get; }
 
     /// <summary>Scopes this bridge command supports. Claude Code: Global + Repo.
     /// Codex command: the user/global baseline only (not a claim that Codex has no
     /// higher-precedence project/profile/CLI layers). The dispatcher validates a
-    /// requested scope against this before calling <see cref="Plan"/>.</summary>
+    /// requested scope against this before calling <see cref="PlanAsync"/>.</summary>
     IReadOnlyList<ConfigScope> SupportedScopes { get; }
 
     /// <summary>
     /// Compute the surgical merge result for <paramref name="scope"/> without
-    /// touching the filesystem beyond reading the current file. Pure with respect to
-    /// output: identical inputs yield an identical <see cref="ConfigPlan.NewContent"/>.
+    /// writing the file. Pi also reads the authenticated Copilot model catalog.
     /// </summary>
-    ConfigPlan Plan(BridgeConnection connection, ConfigScope scope);
+    Task<ConfigPlan> PlanAsync(BridgeConnection connection, ConfigScope scope, CancellationToken ct);
 
     /// <summary>
     /// Persist a plan: back up the prior file (if any) then write

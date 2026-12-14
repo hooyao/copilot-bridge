@@ -5,6 +5,7 @@ using CopilotBridge.Cli.Hosting.Logging;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.Anthropic.Models;
 using CopilotBridge.Cli.Pipeline;
+using CopilotBridge.Cli.Pipeline.Routing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,7 +23,8 @@ internal static class ClaudeCodeModelsEndpoint
 
     public static IEndpointRouteBuilder MapModels(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/cc/v1/models", HandleAsync);
+        app.MapGet(ProtocolPaths.Claude + ProtocolPaths.AnthropicModels, HandleAsync);
+        app.MapGet(ProtocolPaths.LegacyClaude + ProtocolPaths.AnthropicModels, HandleAsync);
         return app;
     }
 

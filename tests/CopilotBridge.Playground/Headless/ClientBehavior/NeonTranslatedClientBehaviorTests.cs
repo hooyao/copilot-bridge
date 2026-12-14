@@ -19,9 +19,11 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
         """;
 
     [Theory]
-    [InlineData(Model, "claude-neon-multiple-tools")]
-    [InlineData("claude-opus-5-5", "claude-native-shared-pipeline")]
-    public async Task Claude_Code_Neon_and_native_baseline_produce_client_evidence(string model, string caseId)
+    [InlineData(Model, "claude-neon-multiple-tools", "/cc")]
+    [InlineData(Model, "claude-canonical-neon-multiple-tools", "/claude")]
+    [InlineData("claude-opus-5-5", "claude-native-shared-pipeline", "/claude")]
+    public async Task Claude_Code_Neon_and_native_baseline_produce_client_evidence(
+        string model, string caseId, string route)
     {
         var pluginSource = model == Model ? null :
             Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PLUGIN_CREDENTIAL_SOURCE_DIRECTORY");
@@ -41,11 +43,12 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
         var result = await ClaudeProcess.RunAsync(new ClaudeInvocation(
             bridge.BaseUrl, prompt, Model: model, Effort: "low",
             AllowedTools: "Read,Write,Edit", OutputFormat: "stream-json", Verbose: true,
+            AnthropicBaseUrl: bridge.BaseUrl + route,
             Bare: false, McpConfigPath: mcpConfig, WorkingDirectory: work.Path,
             ClaudeConfigDir: settings.Path, Timeout: TimeSpan.FromMinutes(6)));
 
         CopyResult(work.Path, bridge.TraceDir);
-        WriteManifest(caseId, "claude", "/cc", result.ExitCode,
+        WriteManifest(caseId, "claude", route, result.ExitCode,
             result.Duration, bridge.TraceDir, result.Stdout, result.Stderr, prompt, model: model);
     }
 
@@ -97,7 +100,7 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
             InjectedItems: priorReasoning));
 
         CopyResult(work.Path, bridge.TraceDir);
-        WriteManifest(caseId, "codex", "/codex", result.ExitCode,
+        WriteManifest(caseId, "codex", "/openai", result.ExitCode,
             result.Duration, bridge.TraceDir, result.Stdout, result.Stderr, prompt,
             result.DispatchLogPath, result.StartedUnixSeconds, result.EndedUnixSeconds, result.ThreadId, model);
     }
