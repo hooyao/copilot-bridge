@@ -19,6 +19,30 @@ namespace CopilotBridge.UnitTests.Invariant;
 /// </summary>
 public sealed class CodexRequestFidelityTests
 {
+    [Fact]
+    public void Astra63_OrderedMediaAndPersistentWireEffortRoundTrip()
+    {
+        const string request = """
+            {
+              "model":"gpt-6.3-astra",
+              "reasoning":{"effort":"disabled"},
+              "input":[
+                {"type":"message","role":"user","content":[
+                  {"type":"input_text","text":"Neighbor before media."},
+                  {"type":"input_audio","audio_url":"data:audio/wav;base64,YQ==","future_field":true},
+                  {"type":"input_video_reference","execution":"client","video_id":"squares"},
+                  {"type":"input_text","text":"Neighbor after media."}
+                ]},
+                {"type":"video_read_call_output","call_id":"call_video","execution":"client","status":"completed","output":"unavailable"}
+              ]
+            }
+            """;
+        var inbound = JsonNode.Parse(request)!;
+        var outbound = CodexRoundTrip.RoundTrip(request);
+        Assert.True(JsonNode.DeepEquals(inbound["input"], outbound["input"]));
+        Assert.Equal("disabled", outbound["reasoning"]!["effort"]!.GetValue<string>());
+    }
+
     private const string CleanRequest = """
       {
         "model":"gpt-5.6-sol",

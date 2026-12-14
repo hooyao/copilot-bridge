@@ -255,6 +255,40 @@ public sealed class CodexModelCatalogContractTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Astra63PickerUsesOfficialMetadataWithLiveCapabilities(bool newerBaseline)
+    {
+        const string slug = "gpt-6.3-astra";
+        var baseline = LoadBaseline();
+        Assert.DoesNotContain(baseline.Models, row => row.GetProperty("slug").GetString() == slug);
+        var official = CodexSupplementalCatalog.Load().Models.Single(
+            row => row.GetProperty("slug").GetString() == slug);
+        var source = newerBaseline
+            ? ReplaceProperty(official, "description", "newer Astra resource")
+            : official;
+        if (newerBaseline) baseline = baseline with { Models = [.. baseline.Models, source] };
+
+        var projection = Project(baseline, [Live(slug, 1_050_000, 1_050_000, 128_000)]);
+        var model = Assert.Single(projection.Models, row => row.GetProperty("slug").GetString() == slug);
+        Assert.Equal("list", model.GetProperty("visibility").GetString());
+        Assert.True(model.GetProperty("supported_in_api").GetBoolean());
+        Assert.Equal("0.177.0", model.GetProperty("minimal_client_version").GetString());
+        Assert.Equal(source.GetProperty("description").GetString(), model.GetProperty("description").GetString());
+        Assert.True(JsonElement.DeepEquals(source.GetProperty("model_messages"), model.GetProperty("model_messages")));
+        Assert.Equal(272_000, model.GetProperty("context_window").GetInt32());
+        Assert.Equal(872_000, model.GetProperty("max_context_window").GetInt32());
+        Assert.Equal(JsonValueKind.Null, model.GetProperty("auto_compact_token_limit").ValueKind);
+        Assert.Equal("low", model.GetProperty("default_reasoning_level").GetString());
+        Assert.Equal(["low", "medium", "high", "xhigh", "max", "persistent"],
+            model.GetProperty("supported_reasoning_levels").EnumerateArray()
+                .Select(level => level.GetProperty("effort").GetString()!).ToArray());
+        Assert.Contains(model.GetProperty("input_modalities").EnumerateArray(), input => input.GetString() == "audio");
+        Assert.Empty(model.GetProperty("service_tiers").EnumerateArray());
+        Assert.Empty(model.GetProperty("additional_speed_tiers").EnumerateArray());
+    }
+
+    [Theory]
     [InlineData("gpt-5.6-luna-utility")]
     [InlineData("mai-code-2")]
     public void NovemberExplicitIdModels_HaveNoInventedPickerEntry(string slug)

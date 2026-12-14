@@ -195,6 +195,16 @@ internal sealed class CodexModelProfileCatalog
             SupportsMultimodalFunctionOutput = true,
         };
 
+        // December2026_AstraCandidateContract_Probe confirmed the fixed effort
+        // levels, custom tools, and two-turn structured image tool output.
+        yield return new CodexModelProfile
+        {
+            CanonicalId = "gpt-6.3-astra",
+            AcceptedEfforts = ["low", "medium", "high", "xhigh", "max", "disabled"],
+            DefaultEffort = "low",
+            SupportsMultimodalFunctionOutput = true,
+        };
+
         // ── GPT-6 Luna/Sol: xlarge effort profile ──
         // Direct live probes on both exact ids (2026-09-23) accepted
         // none/low/medium/high/xhigh/max and rejected minimal/ultra. Function,

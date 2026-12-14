@@ -324,6 +324,40 @@ public class CodexBehaviorTests
             resolvedModel: model);
     }
 
+    [Theory]
+    [InlineData("low")]
+    [InlineData("persistent")]
+    public async Task Codex_Gpt63Astra_PickerAndCodeModeTools_ProducesDispatchLogForVerdict(string effort)
+    {
+        const string model = "gpt-6.3-astra";
+        var source = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_CUSTOM_CREDENTIAL_SOURCE_DIRECTORY")
+            ?? throw new InvalidOperationException("Set the custom OAuth credential source directory.");
+        const string prompt =
+            "Use separate tool calls and inspect every result. "
+            + "Create numbers.csv with header value and rows 43, 47, 53. "
+            + "Read numbers.csv, compute the sum and product using a tool, and save both to summary.txt. "
+            + "Edit summary.txt to append astra63_verified, then read both files to check your work. "
+            + "Report the sum, product, and exact final line.";
+        var audioPath = effort == "persistent"
+            ? Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_ASTRA_AUDIO_FILE")
+                ?? throw new InvalidOperationException("Set COPILOT_BRIDGE_TEST_ASTRA_AUDIO_FILE to the spoken WAV fixture.")
+            : null;
+        var task = audioPath is null
+            ? prompt
+            : prompt + " Transcribe the attached recording and append the last three spoken words to summary.txt before reading it back. Finish immediately after reporting the result.";
+        await DriveAndRecordAsync(
+            "codex-gpt63-astra-" + effort, task,
+            modelReasoningEffort: effort,
+            expectedCodexVersion: "0.177.4",
+            credentialSourceDirectory: source,
+            credentialStagingMode: CredentialStagingMode.CustomOAuthVersionFour,
+            model: model,
+            requiredListedModel: model,
+            requiredListedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "persistent"],
+            resolvedModel: model,
+            localAudioPath: audioPath);
+    }
+
     /// <summary>
     /// Candidate-targeted evidence for Copilot's internal-only Sol Fast id. This
     /// must remain separate from <see cref="ClientBehaviorSupport.LatestGpt"/>:
@@ -1371,7 +1405,8 @@ public class CodexBehaviorTests
         IReadOnlyList<string>? requiredListedReasoningEfforts = null,
         JsonArray? injectedItems = null,
         ServeScenario scenario = ServeScenario.Passthrough,
-        string? resolvedModel = null)
+        string? resolvedModel = null,
+        string? localAudioPath = null)
     {
         await using var bridge = await ServeProcess.StartAsync(new ServeInvocation(
             scenario,
@@ -1408,7 +1443,8 @@ public class CodexBehaviorTests
             ModelCatalogTemplateSlug: modelCatalogTemplateSlug,
             RequiredListedModel: requiredListedModel,
             RequiredListedReasoningEfforts: requiredListedReasoningEfforts,
-            InjectedItems: injectedItems));
+            InjectedItems: injectedItems,
+            LocalAudioPath: localAudioPath));
 
         _output.WriteLine($"codex.exe exit={result.ExitCode} duration={result.Duration}");
         _output.WriteLine($"dispatch log={result.DispatchLogPath} thread={result.ThreadId} window=[{result.StartedUnixSeconds},{result.EndedUnixSeconds}]");

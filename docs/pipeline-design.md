@@ -2047,7 +2047,14 @@ Codex resources exist. Listed `gpt-5.6-luna-utility` returns integrator-unavaila
 compatibility promise; endpoint discovery alone establishes neither contract.
 Administrator-disabled Claude models were not probed or changed.
 
-The 2026-11-18 reconciliation leaves **16 exact Responses profiles**:
+The 2026-12-14 reconciliation adds exact `gpt-6.3-astra` on Copilot
+`/responses`, bringing the catalog to **17 exact Responses profiles**. The
+pinned Codex resource projects audio input and the verified Persistent option,
+which Codex sends as `reasoning.effort: "disabled"`. Copilot rejected the
+public API's background mode and Fast service tier. The Responses edge
+preserves native audio and video references in original message order.
+
+The preceding 2026-11-18 reconciliation introduced four models:
 `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-5.6-luna-utility`, and `mai-code-2` are
 added; exact `model_not_supported` responses retire `gpt-5.4`, `gpt-5.4-mini`,
 `gpt-5.5`, `gpt-5.6-terra`, and `gpt-5-mini`. The older entries above describe

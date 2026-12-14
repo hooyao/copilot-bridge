@@ -192,3 +192,13 @@ part and reconstructs the thought step from the client's subsequent history.
 
 See the [live Neon contract](copilot-neon-contract-snapshot.json) and
 [client verification](gemini-neon-verification.md).
+
+## 2026-12-14 GPT-6.3 Astra Responses support
+
+Register exact `gpt-6.3-astra` after discovery, live wire probes, and real
+Codex execution. Carry audio and video references in provider-scoped message
+part data through the existing Responses pipeline. The verified Codex Persistent
+choice uses wire effort `disabled`. The catalog keeps the pinned instructions
+and context configuration and excludes unavailable speed tiers.
+
+See the [local verification report](model-sync-2026-12-14-verification.md).
