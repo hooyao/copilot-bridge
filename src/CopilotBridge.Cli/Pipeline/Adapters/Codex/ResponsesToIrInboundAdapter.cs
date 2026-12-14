@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.Anthropic.Request;
 using CopilotBridge.Cli.Models.Common;
@@ -40,6 +41,7 @@ namespace CopilotBridge.Cli.Pipeline.Adapters.Codex;
 /// </remarks>
 internal sealed class ResponsesToIrInboundAdapter : IClientInboundAdapter<ResponsesRequest, MessagesRequest>
 {
+    internal const string MediaContentKey = "native_media_content";
     private readonly ILogger<ResponsesToIrInboundAdapter> _log;
 
     public ResponsesToIrInboundAdapter(ILogger<ResponsesToIrInboundAdapter> log)
@@ -270,6 +272,26 @@ internal sealed class ResponsesToIrInboundAdapter : IClientInboundAdapter<Respon
                     break;
                 case ResponsesInputImagePart img:
                     blocks.Add(MapImage(img));
+                    break;
+                case ResponsesInputAudioPart or ResponsesInputVideoReferencePart:
+                    // Keep the part in its original message position through the
+                    // shared text/image IR, using only the source provider's bag.
+                    blocks.Add(new TextBlockParam
+                    {
+                        Text = "",
+                        ProviderExtensions = new ProviderExtensions
+                        {
+                            ByProvider = new Dictionary<string, JsonElement>
+                            {
+                                [ProviderExtensions.OpenAiNamespace] = JsonSerializer.SerializeToElement(
+                                    new JsonObject
+                                    {
+                                        [MediaContentKey] = JsonSerializer.SerializeToNode(
+                                            part, JsonContext.Default.ResponsesContentPart),
+                                    }, JsonContext.Default.JsonObject),
+                            },
+                        },
+                    });
                     break;
             }
         }

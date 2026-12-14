@@ -106,6 +106,13 @@
   threshold until coherent live limits permit the normal uplift. All are
   discovery metadata, not near-limit prompt admission results.
 
+- **2026-12-14 addition:** `gpt-6.3-astra` reports 1,050,000 total /
+  1,050,000 prompt / 128,000 output. The overlapping limits keep the official
+  Codex resource's 272,000 context, 872,000 maximum context, and null explicit
+  compaction threshold. The pinned resource specifies Codex 0.177.0 as its
+  minimum client version. The public OpenAI model page describes the separate
+  OpenAI deployment's 922,000 maximum input tokens.
+
 - **2026-11-18 additions:** exact `gpt-6.2-astra` and `gpt-6.2-sol` both report
   1,050,000 total / 1,050,000 prompt / 128,000 output. Prompt plus output exceeds
   total, so the projector preserves their official Codex limits: Astra 272,000

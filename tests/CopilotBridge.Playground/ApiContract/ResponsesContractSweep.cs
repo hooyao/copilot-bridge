@@ -95,7 +95,8 @@ public partial class ResponsesProbe
     {
         // ── effort accept/reject ──
         var (effortAccepted, effortRejected) = (new JsonArray(), new JsonArray());
-        foreach (var effort in EffortVocabulary)
+        var efforts = model == "gpt-6.3-astra" ? [.. EffortVocabulary, "disabled"] : EffortVocabulary;
+        foreach (var effort in efforts)
         {
             var payload =
                 "{\"model\":\"" + model + "\","

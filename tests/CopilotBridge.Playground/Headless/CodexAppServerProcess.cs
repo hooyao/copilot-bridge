@@ -32,7 +32,8 @@ internal sealed record CodexAppServerInvocation(
     JsonArray? InjectedItems = null,
     IReadOnlyList<string>? LocalImagePaths = null,
     bool EnableMultiAgent = false,
-    bool UseSyntheticChatGptAuth = false);
+    bool UseSyntheticChatGptAuth = false,
+    string? LocalAudioPath = null);
 
 internal sealed record CodexAppServerResult(
     int ExitCode,
@@ -320,7 +321,7 @@ internal static class CodexAppServerProcess
             }
 
             async Task<string> RunTurnAsync(
-                int id, string prompt, IReadOnlyList<string>? localImagePaths = null)
+                int id, string prompt, IReadOnlyList<string>? localImagePaths = null, string? localAudioPath = null)
             {
                 var input = new JsonArray
                 {
@@ -340,6 +341,9 @@ internal static class CodexAppServerProcess
                         });
                     }
                 }
+                if (localAudioPath is not null)
+                    input.Add(new JsonObject { ["type"] = "localAudio", ["path"] = localAudioPath });
+
                 await SendAsync(process, new JsonObject
                 {
                     ["method"] = "turn/start",
@@ -362,7 +366,7 @@ internal static class CodexAppServerProcess
             }
 
             var turnStatus = await RunTurnAsync(
-                nextRequestId++, invocation.Prompt, invocation.LocalImagePaths);
+                nextRequestId++, invocation.Prompt, invocation.LocalImagePaths, invocation.LocalAudioPath);
             if (invocation.FollowUpPrompt is { Length: > 0 } followUpPrompt)
                 turnStatus = await RunTurnAsync(nextRequestId, followUpPrompt);
 

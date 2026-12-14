@@ -173,6 +173,8 @@ internal sealed class ResponsesUnknownItem : ResponsesInputItem
 [JsonDerivedType(typeof(ResponsesInputTextPart), "input_text")]
 [JsonDerivedType(typeof(ResponsesOutputTextPart), "output_text")]
 [JsonDerivedType(typeof(ResponsesInputImagePart), "input_image")]
+[JsonDerivedType(typeof(ResponsesInputAudioPart), "input_audio")]
+[JsonDerivedType(typeof(ResponsesInputVideoReferencePart), "input_video_reference")]
 internal abstract class ResponsesContentPart
 {
     /// <summary>Future siblings retained once for every modeled content-part variant.</summary>
@@ -204,4 +206,17 @@ internal sealed class ResponsesInputImagePart : ResponsesContentPart
     public required string ImageUrl { get; init; }
     public string? Detail { get; init; }
 
+}
+
+internal sealed class ResponsesInputAudioPart : ResponsesContentPart
+{
+    public string? AudioUrl { get; init; }
+    public string? FileId { get; init; }
+}
+
+internal sealed class ResponsesInputVideoReferencePart : ResponsesContentPart
+{
+    public required string Execution { get; init; }
+    public string? FileId { get; init; }
+    public string? VideoId { get; init; }
 }

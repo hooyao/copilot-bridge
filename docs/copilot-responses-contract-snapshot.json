@@ -3,7 +3,7 @@
     "backend": "copilot-responses",
     "endpoint": "/responses",
     "account_type": "enterprise",
-    "models_probed": 16,
+    "models_probed": 17,
     "note": "Live wire-truth of what Copilot\u0027s /responses accepts per model. The shipping Codex profile catalog is checked against every rewrite-driving fact in B3. Drift (B2) fails B_ResponsesContract_SweepAssertAndDetectDrift; regenerate with BRIDGE_REGEN_CONTRACT_SNAPSHOT=1 and review.",
     "reconciled_at_utc": "2026-11-18T03:46:16.0164606+00:00"
   },
@@ -299,6 +299,31 @@
       "supports_multimodal_function_output": true,
       "minimal_with_web_search_rejected": true,
       "low_with_web_search_accepted": true
+    },
+    "gpt-6.3-astra": {
+      "effort": {
+        "accepted": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "disabled"
+        ],
+        "rejected": [
+          "minimal",
+          "none",
+          "ultra"
+        ]
+      },
+      "fields_rejected": [
+        "store_true",
+        "service_tier"
+      ],
+      "tools_rejected": [
+        "image_generation"
+      ],
+      "supports_multimodal_function_output": true
     },
     "gpt-6.2-astra": {
       "effort": {

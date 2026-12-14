@@ -290,6 +290,12 @@ Exact live `model_not_supported` responses retire `gpt-5.4`, `gpt-5.4-mini`,
 recorded separately; this does not add a Grok route or native Codex compatibility.
 Claude models were excluded from this reconciliation.
 
+The 2026-12-14 reconciliation adds exact `gpt-6.3-astra` as the 17th
+Responses profile. Codex 0.177.4 verified picker selection, Code Mode tools,
+Persistent reasoning, and a spoken-audio attachment. Responses callers can also
+return frames for a client-side video read. Copilot rejects Fast service tiers
+and the public OpenAI background request. See the [verification report](docs/model-sync-2026-12-14-verification.md).
+
 **Or do it by hand** — edit `~/.codex/config.toml`, set the default model +
 provider at the top and add the provider block:
 

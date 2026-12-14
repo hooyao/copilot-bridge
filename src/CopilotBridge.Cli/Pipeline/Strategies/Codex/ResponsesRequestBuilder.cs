@@ -667,6 +667,11 @@ internal static class ResponsesRequestBuilder
         {
             switch (p)
             {
+                case TextBlockParam t when t.ProviderExtensions?.ByProvider.TryGetValue(
+                        ProviderExtensions.OpenAiNamespace, out var provider) == true
+                    && provider.TryGetProperty(ResponsesToIrInboundAdapter.MediaContentKey, out var media):
+                    media.WriteTo(w);
+                    break;
                 case TextBlockParam t:
                     w.WriteStartObject();
                     // user text → input_text; assistant text → output_text.

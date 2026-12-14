@@ -94,6 +94,7 @@ internal sealed class CodexCatalogProjector
                 ["visibility"] = writer => writer.WriteStringValue(effective[index] ? ReadVisibility(source) : "hide"),
             };
 
+            var isAstra63 = string.Equals(slug, "gpt-6.3-astra", StringComparison.Ordinal);
             // The official Codex resource advertises Ultra, but the exact
             // GPT-6.1 Sol/Terra and GPT-6.2 Astra/Sol profiles reject it
             // (Gpt61Sol_Effort_ReProbe / October2026_CandidateContracts_Probe /
@@ -104,12 +105,18 @@ internal sealed class CodexCatalogProjector
             if ((string.Equals(slug, "gpt-6.1-sol", StringComparison.Ordinal) ||
                  string.Equals(slug, "gpt-6.1-terra", StringComparison.Ordinal) ||
                  string.Equals(slug, "gpt-6.2-astra", StringComparison.Ordinal) ||
-                 string.Equals(slug, "gpt-6.2-sol", StringComparison.Ordinal)) &&
+                 string.Equals(slug, "gpt-6.2-sol", StringComparison.Ordinal) ||
+                 isAstra63) &&
                 _profiles.Get(slug) is { } profile)
             {
                 var accepted = profile.AcceptedEfforts.ToHashSet(StringComparer.Ordinal);
                 var offered = source.GetProperty("supported_reasoning_levels").EnumerateArray()
-                    .Where(level => accepted.Contains(level.GetProperty("effort").GetString()!))
+                    .Where(level =>
+                    {
+                        var effort = level.GetProperty("effort").GetString()!;
+                        return accepted.Contains(effort)
+                            || (isAstra63 && effort == "persistent" && accepted.Contains("disabled"));
+                    })
                     .ToArray();
                 replacements["supported_reasoning_levels"] = writer =>
                 {
@@ -117,6 +124,12 @@ internal sealed class CodexCatalogProjector
                     foreach (var level in offered) level.WriteTo(writer);
                     writer.WriteEndArray();
                 };
+            }
+
+            if (isAstra63)
+            {
+                replacements["service_tiers"] = writer => { writer.WriteStartArray(); writer.WriteEndArray(); };
+                replacements["additional_speed_tiers"] = replacements["service_tiers"];
             }
 
             var resolved = resolvedRoutes[index];

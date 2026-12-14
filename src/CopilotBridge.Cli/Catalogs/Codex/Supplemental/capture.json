@@ -4,13 +4,13 @@
   "source_commit": "8a3c4ea3b5a7c0e92cf24dae46ec87629a26bb7f",
   "source_url": "https://raw.githubusercontent.com/openai/codex/8a3c4ea3b5a7c0e92cf24dae46ec87629a26bb7f/codex-rs/models-manager/models.json",
   "source_sha256": "0178d235c589a31abd6ed0ea1e870935dc5819240eb0e813e178d3ebedf534f4",
-  "resource_sha256": "b066831dde6f21ea990330cadd3e096cfa7808816b565b414b97826bc9ae0703",
+  "resource_sha256": "8d17f9d5070354f9bae8caee28d1623c0b3810643de985ca610b96aa033c1947",
   "captured_at_utc": "2026-09-23T03:24:55Z",
   "models": [
     "gpt-6-luna",
     "gpt-6-sol"
   ],
-  "note": "Complete official Codex resources from pinned sources, including GPT-6.2 Astra and Sol. Projection filters only probed-rejected efforts and leaves source records unchanged.",
+  "note": "Complete official Codex resources from pinned sources. Projection applies live Copilot capability limits and leaves source records unchanged.",
   "additional_sources": [
     {
       "source_commit": "a20fe6335f960a350483d0079db2ec281c68202c",
@@ -39,6 +39,15 @@
       "source_sha256": "d50b6749506d97e5f334dbabcb666eb1689f423cf3e88cfabdcf3c536b873068",
       "source_url": "https://raw.githubusercontent.com/openai/codex/9f80bb5957f0d863fdeaaff0ea193cac94c192d1/codex-rs/models-manager/models.json",
       "captured_at_utc": "2026-11-18T03:43:49.4335599+00:00"
+    },
+    {
+      "source_commit": "219674a394f68f29af6b2a10225c5bd176c9b74c",
+      "models": [
+        "gpt-6.3-astra"
+      ],
+      "source_sha256": "46a084eb29fd60c0c70794695f30cf0a427f02622e5c5888001bd010de64d8cb",
+      "source_url": "https://raw.githubusercontent.com/openai/codex/219674a394f68f29af6b2a10225c5bd176c9b74c/codex-rs/models-manager/models.json",
+      "captured_at_utc": "2026-12-14T03:00:23.476089+00:00"
     }
   ]
 }
