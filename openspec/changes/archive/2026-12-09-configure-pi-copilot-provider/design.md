@@ -27,8 +27,9 @@ namespaces.
   without starting the server.
 - Replace the recognized legacy Neon provider and use the shared config
   writer. A failed model lookup leaves the file intact.
-- Register `config claude-code` as an alias of `config cc`. Both use the same
-  configurator and write the canonical `/claude` URL. The Codex configurator,
+- Register `config claude-code` as an alias of `config cc`. Both use the
+  existing `claude-code` configurator ID and write the canonical `/claude`
+  URL. The Codex configurator,
   including native image mode, writes `/openai`. Gemini terminal configuration
   continues using `/gemini`.
 

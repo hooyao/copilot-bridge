@@ -17,7 +17,7 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 internal interface IClientConfigurator
 {
     /// <summary>Stable id used on the command line and in status output
-    /// (e.g. <c>"cc"</c>, <c>"codex"</c>).</summary>
+    /// (e.g. <c>"claude-code"</c>, <c>"codex"</c>).</summary>
     string ClientId { get; }
 
     /// <summary>Scopes this bridge command supports. Claude Code: Global + Repo.

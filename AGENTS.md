@@ -8,19 +8,17 @@ for how to build, run, and contribute** — `docs/` holds the deep references.
 ## What this is
 
 A .NET 10 **Native AOT** reverse proxy that re-exposes the **GitHub Copilot LLM
-API** under per-client URL prefixes, so Claude Code / Codex / Gemini CLI can use
-Copilot as their model backend. Ships as a single **~12 MB native binary** with
-no .NET runtime dependency — Native AOT is chosen specifically to keep the binary
+API** under protocol-specific URL prefixes, so Claude Code, Codex, Gemini CLI,
+Antigravity CLI, and Pi can use Copilot as their model backend. The bridge
+executable has no .NET runtime dependency. Native AOT keeps the binary
 small, so trimming + source-generated JSON are mandatory, not optional. Builds
 for **win-x64, win-arm64, linux-x64, osx-arm64** (each on its own runner — Native
 AOT cannot cross-OS compile).
 
-**As-built (M1, done):** Claude Code (Anthropic Messages shape) →
-`POST /cc/v1/messages` → **byte-level passthrough** to Copilot's *native*
-`/v1/messages` endpoint. There is **no** Anthropic↔OpenAI translation on this
-path: Copilot turned out to expose a native Anthropic endpoint (discovered after
-the first design; see `docs/design.md` v0.2). Translating to OpenAI (Codex) and
-Gemini shapes is future work (M3/M4).
+Native Claude requests through `POST /claude/v1/messages` or its `/cc` alias
+use byte-level passthrough to Copilot's `/v1/messages`. OpenAI Responses and
+Gemini Developer API also have native client surfaces. The bridge translates
+requests when the selected upstream model requires a different protocol.
 
 > ⚠️ **Watch for stale "planned" prose.** Parts of `CLAUDE.md` ("Architecture
 > (planned)", "first milestone … translated to Copilot OpenAI Chat Completions")
@@ -183,8 +181,8 @@ to work.
 - **HTTP endpoints are grouped by API protocol.** `/claude` serves Anthropic
   Messages, `/openai` serves OpenAI APIs, and `/gemini` serves the Gemini
   Developer API. The historical `/cc` and `/codex` paths remain aliases.
-  Route models by their verified
-  wire format regardless of vendor. Microsoft's Responses-compatible MAI
+  Route models by their verified wire format regardless of vendor.
+  Microsoft's Responses-compatible MAI
   models share the OpenAI Responses endpoint. Clients such as Pi reuse these
   endpoints through configured providers.
 

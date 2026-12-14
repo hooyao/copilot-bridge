@@ -76,6 +76,50 @@ read, write, and readback through both prefixes. The config process checks
 covered `config cc` and its `config claude-code` alias, as well as Codex's
 default and native-image configuration.
 
+## Pi catalog verification after rebasing onto main
+
+On December 14, 2026, Pi 1.8.0 listed 17 entries from the provider generated
+by the bridge rebased onto `ff015f3` (PR #104). Every listed model ran on the
+Windows x64 Native AOT build at low effort. The client logs confirmed a
+successful read, write, edit, and readback with a normal terminal event. The
+bridge traces matched all echoed tool result IDs to the corresponding calls.
+The final scratch file had `81` and `16031` on separate lines in every model's
+successful run. Neon replayed four thought signatures through Interactions.
+
+| Model | Local manifest filename |
+| --- | --- |
+| `gemini-4-neon` | `pi-native-gemini-4-neon-multiple-tools-20261214-032927-198.json` |
+| `gpt-5.3-codex` | `pi-native-gpt-5.3-codex-multiple-tools-20261214-033002-045.json` |
+| `gpt-5.4-nano` | `pi-native-gpt-5.4-nano-multiple-tools-20261214-033041-868.json` |
+| `gpt-5.6-luna` | `pi-native-gpt-5.6-luna-multiple-tools-20261214-033055-443.json` |
+| `gpt-5.6-sol` | `pi-native-gpt-5.6-sol-multiple-tools-20261214-032855-598.json` |
+| `gpt-5.6-sol-fast` | `pi-native-gpt-5.6-sol-fast-multiple-tools-20261214-033144-234.json` |
+| `gpt-6-astra` | `pi-native-gpt-6-astra-multiple-tools-20261214-032843-282.json` |
+| `gpt-6-luna` | `pi-native-gpt-6-luna-multiple-tools-20261214-032949-478.json` |
+| `gpt-6-sol` | `pi-native-gpt-6-sol-multiple-tools-20261214-032939-057.json` |
+| `gpt-6.1-sol` | `pi-native-gpt-6.1-sol-multiple-tools-20261214-033157-820.json` |
+| `gpt-6.1-terra` | `pi-native-gpt-6.1-terra-multiple-tools-20261214-033029-495.json` |
+| `gpt-6.2-astra` | `pi-native-gpt-6.2-astra-multiple-tools-20261214-033132-255.json` |
+| `gpt-6.2-sol` | `pi-native-gpt-6.2-sol-multiple-tools-20261214-032802-531.json` |
+| `gpt-6.3-astra` | `pi-native-gpt-6.3-astra-multiple-tools-20261214-033015-038.json` |
+| `mai-code-1.1-flash` | `pi-native-mai-code-1.1-flash-multiple-tools-20261214-033051-251.json` |
+| `mai-code-2` | `pi-native-mai-code-2-multiple-tools-20261214-033112-737.json` |
+| `mai-code-2-flash` | `pi-native-mai-code-2-flash-multiple-tools-20261214-032826-715.json` |
+
+GPT-6.2 Astra recovered from an initial file-not-found result and completed
+within the same turn. MAI Code 1.1 Flash replayed all four tool results but
+wrote an incorrect product on its first run. A second run on the same build
+wrote the correct answer and verified both lines. Its first-run manifest is
+`pi-native-mai-code-1.1-flash-multiple-tools-20261214-032813-399.json`.
+
+The test subscription did not expose Claude models, so Pi through native
+Anthropic Messages remains unverified. The generated catalog uses the signed-in
+account's entitlements, and offline tests cover Claude discovery and routing.
+
+To repeat the full matrix, set `COPILOT_BRIDGE_TEST_PI_MODELS_FILE` to a
+`pi-models.json` artifact captured by a Pi behavior run. This file selects
+the cases. Each case runs `config pi` again against the live account.
+
 ## Build and regression evidence
 
 - The non-integration suite passed 2,108 tests. Deliberately breaking exact

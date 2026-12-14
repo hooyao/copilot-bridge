@@ -578,7 +578,7 @@ public class ClientConfigTests
     {
         using var services = ClientConfigServices.Build();
         var configurators = services.GetServices<IClientConfigurator>().Select(c => c.ClientId).ToArray();
-        Assert.Equal(["cc", "codex", "gemini-cli", "antigravity", "pi"], configurators);
+        Assert.Equal(["claude-code", "codex", "gemini-cli", "antigravity", "pi"], configurators);
         Assert.Null(services.GetService<CopilotBridge.Cli.Copilot.ICopilotClient>());
     }
 

@@ -132,7 +132,7 @@ internal static class RootCli
         configClaudeCode.Options.Add(showContentOption);
         configClaudeCode.SetAction((parseResult, ct) =>
             ConfigCommand.ConfigureAsync(
-                "cc",
+                "claude-code",
                 parseResult.GetValue(scopeOption),
                 parseResult.GetValue(configPortOption),
                 parseResult.GetValue(dryRunOption),

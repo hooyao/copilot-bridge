@@ -14,7 +14,7 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 internal static class ConfigCommand
 {
     /// <summary>Configure a client for a given scope.</summary>
-    /// <param name="clientId">The configurator id (e.g. <c>"cc"</c>,
+    /// <param name="clientId">The configurator id (e.g. <c>"claude-code"</c>,
     /// <c>"codex"</c>).</param>
     /// <param name="scope">Requested scope; validated against the configurator's
     /// supported scopes.</param>

@@ -115,6 +115,7 @@ public sealed class ClientConfigProcessTests
         _output.WriteLine(claude.Stdout);
         _output.WriteLine(claude.Stderr);
         Assert.Equal(0, claude.ExitCode);
+        Assert.Contains("Configuring claude-code (global scope)", claude.Stdout);
 
         var env = JsonNode.Parse(File.ReadAllText(claudePath))!["env"]!;
         Assert.Equal("http://localhost:19001/claude", (string?)env["ANTHROPIC_BASE_URL"]);

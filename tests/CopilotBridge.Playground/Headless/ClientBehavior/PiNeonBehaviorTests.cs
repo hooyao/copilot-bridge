@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Pipeline.Routing;
 using Xunit;
 using Xunit.Abstractions;
@@ -11,10 +12,28 @@ namespace CopilotBridge.Playground.Headless;
 [Trait("Kind", "ClientBehavior")]
 public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
 {
+    public static IEnumerable<object[]> ModelCases()
+    {
+        var catalogPath = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PI_MODELS_FILE");
+        if (string.IsNullOrEmpty(catalogPath))
+        {
+            yield return [GeminiNeon.ModelId, "/gemini"];
+            yield return ["gpt-6.2-sol", "/openai"];
+            yield return ["mai-code-2", "/openai"];
+            yield break;
+        }
+
+        var catalog = JsonNode.Parse(File.ReadAllText(catalogPath))!;
+        foreach (var model in catalog["providers"]!["copilot-bridge"]!["models"]!.AsArray())
+        {
+            var id = model!["id"]!.GetValue<string>();
+            var route = new Uri(model["baseUrl"]!.GetValue<string>()).AbsolutePath;
+            yield return [id, route];
+        }
+    }
+
     [Theory]
-    [InlineData(GeminiNeon.ModelId, "/gemini")]
-    [InlineData("gpt-6.2-sol", "/openai")]
-    [InlineData("mai-code-2", "/openai")]
+    [MemberData(nameof(ModelCases))]
     public async Task Pi_configured_provider_runs_multi_tool_task(string model, string route)
     {
         const string provider = "copilot-bridge";

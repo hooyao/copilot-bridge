@@ -74,7 +74,7 @@ internal sealed class ClaudeCodeConfigurator : IClientConfigurator
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public string ClientId => "cc";
+    public string ClientId => "claude-code";
 
     public IReadOnlyList<ConfigScope> SupportedScopes { get; } = [ConfigScope.Global, ConfigScope.Repo];
 
