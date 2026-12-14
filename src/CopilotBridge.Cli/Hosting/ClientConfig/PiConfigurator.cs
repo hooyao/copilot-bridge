@@ -214,9 +214,19 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
     private static string ConfigPath()
     {
         var custom = Environment.GetEnvironmentVariable("PI_CODING_AGENT_DIR");
-        var directory = string.IsNullOrWhiteSpace(custom)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".pi", "agent")
-            : Path.GetFullPath(custom);
+        var home = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME");
+        if (string.IsNullOrEmpty(home))
+            home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        var directory = string.IsNullOrEmpty(custom)
+            ? Path.Combine(home, ".pi", "agent")
+            : custom;
+        if (directory == "~")
+            directory = home;
+        else if (directory.StartsWith("~/", StringComparison.Ordinal)
+            || (OperatingSystem.IsWindows() && directory.StartsWith("~\\", StringComparison.Ordinal)))
+            directory = Path.Join(home, directory[2..]);
+        directory = Path.GetFullPath(directory);
         return Path.Combine(directory, "models.json");
     }
 

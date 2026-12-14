@@ -1,13 +1,35 @@
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Hosting.ClientConfig;
 using CopilotBridge.Cli.Models.Copilot;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace CopilotBridge.UnitTests;
 
+[Collection(ClientConfigCollection.Name)]
 public sealed class PiConfiguratorTests
 {
     private static readonly BridgeConnection Connection = new(18765);
+
+    [Theory]
+    [InlineData("~", "")]
+    [InlineData("~/.pi/work", ".pi/work")]
+    public void Status_resolves_the_same_home_relative_agent_directory_as_Pi(string agentDir, string relative)
+    {
+        const string key = "PI_CODING_AGENT_DIR";
+        var old = Environment.GetEnvironmentVariable(key);
+        try
+        {
+            Environment.SetEnvironmentVariable(key, agentDir);
+            var state = new PiConfigurator(new ConfigurationBuilder().Build()).Read(Connection, ConfigScope.Global);
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            Assert.Equal(Path.GetFullPath(Path.Combine(profile, relative, "models.json")), state.TargetPath);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, old);
+        }
+    }
 
     [Fact]
     public void One_provider_selects_each_discovered_model_on_its_native_route()

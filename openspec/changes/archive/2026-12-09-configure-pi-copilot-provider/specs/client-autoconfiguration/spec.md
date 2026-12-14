@@ -159,6 +159,11 @@ The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL write t
 - **WHEN** the user runs `config pi` and authenticated discovery fails
 - **THEN** the command exits unsuccessfully and preserves the previous file
 
+#### Scenario: Pi uses a home-relative agent directory
+
+- **WHEN** `PI_CODING_AGENT_DIR` uses Pi's home-directory shorthand
+- **THEN** `config pi` and `config status` resolve the same `models.json` path that Pi uses
+
 #### Scenario: An existing provider uses the retired path
 
 - **WHEN** `config pi` finds the documented legacy Neon provider using the retired local Pi route

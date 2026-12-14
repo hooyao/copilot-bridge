@@ -63,7 +63,12 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
-        config.Environment["PI_CODING_AGENT_DIR"] = agent.Path;
+        var home = Environment.GetEnvironmentVariable("USERPROFILE");
+        var relativeAgentPath = string.IsNullOrEmpty(home) ? agent.Path : Path.GetRelativePath(home, agent.Path);
+        var agentOverride = Path.IsPathRooted(relativeAgentPath)
+            ? agent.Path
+            : "~/" + relativeAgentPath.Replace('\\', '/');
+        config.Environment["PI_CODING_AGENT_DIR"] = agentOverride;
         foreach (var argument in new[] { "config", "pi", "--port",
             new Uri(bridge.BaseUrl).Port.ToString(System.Globalization.CultureInfo.InvariantCulture) })
             config.ArgumentList.Add(argument);
@@ -97,7 +102,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         };
         foreach (var argument in new[]
         {
-            "--agent-dir", agent.Path, "--model", $"{provider}/{model}", "--thinking", "low",
+            "--agent-dir", agentOverride, "--model", $"{provider}/{model}", "--thinking", "low",
             "--tools", "read,write,edit", "--no-session", "--offline", "--no-extensions",
             "--no-skills", "--no-mcp", "--print", "--mode", "json", prompt,
         })
