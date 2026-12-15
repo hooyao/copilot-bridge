@@ -47,7 +47,7 @@ When a Codex catalog source slug has one statically provable target for every re
 
 - **WHEN** the active Location maps `gpt-5.6-sol` to live `gpt-6-astra`
 - **THEN** `/codex/models` keeps the `gpt-5.6-sol` entry and its client-owned instructions
-- **AND** its projected context and compaction limits are computed from Copilot Astra's 1,000,000-token context and 872,000-token prompt ceiling
+- **AND** its projected context and compaction limits come from Astra's live total, prompt, and output limits, including when prompt equals total
 
 #### Scenario: Missing target hides an unsafe alias
 

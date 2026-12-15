@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CopilotBridge.Playground.Contract;
+using CopilotBridge.Playground.Headless;
 using Xunit;
 
 namespace CopilotBridge.Playground;
@@ -11,7 +12,7 @@ public partial class ResponsesProbe
     private const int PaddingTokenCandidates = 300_000;
 
     /// <summary>
-    /// Replays a real Codex 0.144.x upstream request, changing only the target
+    /// Replays a real Codex upstream request, changing only the target
     /// model and prompt-length axis. The repeated <c>" x"</c> sequence tokenizes
     /// as one token per repetition under the advertised o200k tokenizer; the
     /// response usage is still asserted so that assumption cannot manufacture a
@@ -37,7 +38,26 @@ public partial class ResponsesProbe
             ? LoadNewestRealCodexBodyForModel(model)
             : LoadNewestRealCodexBody();
         body["model"] = model;
+        using var client = new PlaygroundClient();
+        await AssertLargePromptAcceptedAsync(client, model, capturePath, body,
+            PaddingTokenCandidates, FormerCodexCatalogCeiling);
+    }
 
+    // A real prompt must still fit when Codex starts compacting. Replay the
+    // exact model's tool history and change only the amount of user text.
+    [Fact]
+    public async Task Astra63_RealCodexBytes_AcceptBeyondSharedWindowCompactionThreshold()
+    {
+        const int threshold = 892_000;
+        var (capturePath, body) = LoadNewestRealCodexBodyForModel(Astra63);
+        using var credential = await ImagesSdkTests.StageDirectCredentialAsync();
+        using var client = new PlaygroundClient(credential.Path);
+        await AssertLargePromptAcceptedAsync(client, Astra63, capturePath, body, threshold, threshold);
+    }
+
+    private async Task AssertLargePromptAcceptedAsync(PlaygroundClient client, string model,
+        string capturePath, JsonObject body, int paddingTokens, int minimumInput)
+    {
         var input = body["input"]?.AsArray()
             ?? throw new InvalidDataException($"Captured Codex body has no input array: {capturePath}");
         var lastUser = input
@@ -50,22 +70,21 @@ public partial class ResponsesProbe
         content.Add(new JsonObject
         {
             ["type"] = "input_text",
-            ["text"] = string.Concat(Enumerable.Repeat(" x", PaddingTokenCandidates)),
+            ["text"] = string.Concat(Enumerable.Repeat(" x", paddingTokens)),
         });
 
-        using var client = new PlaygroundClient();
         var (status, raw) = await client.TryPostResponsesRawStreamAsync(body.ToJsonString());
-        var accepted = WireAcceptance.IsAccepted(status, raw, $"{model} real-Codex >272k probe");
+        var accepted = WireAcceptance.IsAccepted(status, raw, $"{model} real-Codex >{minimumInput} probe");
         var inputTokens = ReadInputTokens(raw);
 
-        _output.WriteLine($"[{model}] real Codex bytes + {PaddingTokenCandidates:N0} token candidates → {(int)status} {status}");
+        _output.WriteLine($"[{model}] real Codex bytes + {paddingTokens:N0} token candidates → {(int)status} {status}");
         _output.WriteLine($"  source capture: {capturePath}");
         _output.WriteLine($"  reported input_tokens: {inputTokens:N0}");
         if (!accepted) _output.WriteLine($"  rejection: {WireAcceptance.ErrorMessage(raw)}");
 
-        Assert.True(accepted, $"{model} rejected a real Codex-shaped prompt beyond the old catalog ceiling: {WireAcceptance.ErrorMessage(raw)}");
-        Assert.True(inputTokens > FormerCodexCatalogCeiling,
-            $"Probe did not cross the former {FormerCodexCatalogCeiling:N0}-token ceiling; Copilot reported {inputTokens:N0} input tokens.");
+        Assert.True(accepted, $"{model} rejected a real Codex-shaped prompt: {WireAcceptance.ErrorMessage(raw)}");
+        Assert.True(inputTokens > minimumInput,
+            $"Probe did not cross {minimumInput:N0} tokens. Copilot reported {inputTokens:N0} input tokens.");
     }
 
     private static long ReadInputTokens(string raw)

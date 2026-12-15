@@ -250,6 +250,13 @@ the lower percentage ceilings and whole-thousand rounding. Output-heavy small
 windows that cannot fit the reserve keep the existing positive percentage policy.
 Explicit user context overrides are preserved and may select a smaller window.
 
+For **`gpt-6.3-astra`**, Copilot advertises 1,050,000 tokens for both total
+context and maximum prompt, with up to 128,000 output tokens sharing that
+window. The bridge advertises **1,050,000** for both Codex context fields
+and sets auto-compaction at **892,000 tokens**. Codex applies its own 95%
+factor and reports **997,500 effective tokens**. See the
+[context window verification](docs/context-window.md).
+
 The shipped `gpt-5.6-sol -> gpt-6-astra` location is an **alias**, so the direct-Sol
 778,000 example does not describe that default route. Its catalog limits come from
 Astra's validated target metadata. If the validated target limits are missing or
@@ -257,7 +264,7 @@ internally inconsistent, the alias is hidden rather than advertised with Sol's
 capacity; direct Astra selection retains its reviewed baseline resource in that
 case. See [routing configuration](docs/routing.md).
 
-Copilot reports the same live limits for `gpt-5.6-sol-fast` and labels it
+Copilot reports the direct Sol limits for `gpt-5.6-sol-fast` and labels it
 **Internal only**. The bridge accepts it when selected explicitly
 (`codex exec -m gpt-5.6-sol-fast ...` or
 `model = "gpt-5.6-sol-fast"`), but does not synthesize it into `/codex/models`:
@@ -286,10 +293,9 @@ The 2026-11-18 reconciliation adds `gpt-6.2-astra`, `gpt-6.2-sol`,
 `gpt-5.6-luna-utility`, and `mai-code-2`, bringing the Responses catalog to
 16 exact profiles. Both GPT-6.2 ids have complete official picker resources
 (minimum Codex version 0.166.0) with low/medium/high/xhigh/max reasoning;
-Copilot rejects Ultra. Their inconsistent discovery limits retain official
-context windows (Astra 272,000; Sol 500,000), maximum context 872,000, and
-null explicit compaction thresholds. Utility and MAI-Code 2 work by explicit id;
-no picker resource is fabricated. Real Codex multi-tool tasks verified all four.
+Copilot rejects Ultra. Both GPT-6.2 models currently share GPT-6.3 Astra's
+window and compaction threshold. Utility and MAI-Code 2 work by explicit id
+without a picker entry. Real Codex multi-tool tasks verified all four.
 Exact live `model_not_supported` responses retire `gpt-5.4`, `gpt-5.4-mini`,
 `gpt-5.5`, `gpt-5.6-terra`, and `gpt-5-mini`. Grok 4.6/4.7 backend facts are
 recorded separately; this does not add a Grok route or native Codex compatibility.

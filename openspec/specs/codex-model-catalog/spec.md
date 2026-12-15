@@ -285,6 +285,12 @@ A returned model SHALL be API-supported and picker-visible only when the resolve
 
 The bridge SHALL treat Copilot `max_context_window_tokens` as the total context ceiling and `max_prompt_tokens` as the distinct input ceiling. A valid uplift SHALL set `context_window` and `max_context_window` no higher than the total ceiling and SHALL set an explicit `auto_compact_token_limit` no higher than 85 percent of total context, rounded down to a whole thousand tokens, and strictly below the maximum prompt with a non-zero safety reserve. Missing, non-positive, or internally inconsistent live limits MUST NOT raise the exact official Codex baseline. When maximum prompt minus maximum output minus 16,000 permits at least 1,000 tokens, the compaction threshold SHALL additionally be capped by that growth budget. Otherwise the existing percentage-based threshold SHALL remain in effect without changing model availability.
 
+#### Scenario: Independent input and output limits share one context window
+
+- **WHEN** a routable model or invariant alias target advertises positive prompt and output limits that each fit within total context
+- **THEN** the bridge accepts the limits even if their sum exceeds total context
+- **AND** for 1,050,000 total, 1,050,000 prompt, and 128,000 output, Codex receives 1,050,000 for both context fields and 892,000 for auto-compaction
+
 #### Scenario: Current 1M-class model reserves one response of history growth
 
 - **WHEN** Copilot reports a bridge-routable model with total context 1,050,000, maximum prompt 922,000, and maximum output 128,000
@@ -302,7 +308,7 @@ The bridge SHALL treat Copilot `max_context_window_tokens` as the total context 
 
 #### Scenario: Inconsistent capability fails closed
 
-- **WHEN** the live capability omits a required limit, contains a non-positive value, or reports maximum prompt greater than total context
+- **WHEN** the live capability omits a required limit, contains a non-positive value, or reports maximum prompt or maximum output greater than total context
 - **THEN** the returned entry retains the exact official baseline limits and the bridge logs why no uplift was applied.
 
 #### Scenario: Output-heavy small window keeps its existing positive threshold

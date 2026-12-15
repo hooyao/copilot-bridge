@@ -131,11 +131,9 @@ OpenAI-Chat translation" assumption (§4.4).
 > | `gpt-5.3-codex`, `gpt-5.4-mini` | 400,000 | 272,000 | 128,000 |
 > | `gpt-5-mini` | 264,000 | 128,000 | 64,000 |
 >
-> Astra's current hint is internally inconsistent because prompt plus output
-> exceeds total; projection therefore fails closed rather than treating it as a
-> safe capacity uplift. Because `/models` is not authoritative for request
-> acceptance, the nine
-> 1M-class models were independently re-probed by
+> Astra's prompt and output maxima share the same total window. The bridge
+> validates each one against that total. To check actual request acceptance,
+> the nine 1M-class models were independently re-probed by
 > `ResponsesProbe.OneMillionClass_RealCodexBytes_AcceptBeyondFormer272kCeiling`.
 > The probe replayed a real Codex 0.144.x `Kind=ClientBehavior` upstream request
 > (complete instructions, tools, metadata, streaming and headers), changing only
@@ -143,9 +141,11 @@ OpenAI-Chat translation" assumption (§4.4).
 > five returned HTTP 200 and reported input usage around 308k; on 2026-08-28 an
 > exact `gpt-5.6-sol-fast` capture returned 200 with 310,465 input tokens, and on
 > 2026-09-23 Luna and Sol each accepted a 310,101-token real request. This
-> establishes that the advertised uplift is real at >272k; it does not claim
-> that a full-window input is valid. The coherent 922,000 and 872,000 prompt
-> ceilings remain the catalog projection's safety boundaries.
+> establishes acceptance beyond 272k. On 2026-12-15
+> `Astra63_RealCodexBytes_AcceptBeyondSharedWindowCompactionThreshold`
+> replayed GPT-6.3 Astra tool history with additional user text. Copilot
+> reported 901,691 input tokens, above the 892,000 compaction threshold.
+> The exact admission ceiling remains untested.
 
 > **Addendum — 2026-08-05 exact-version official catalog source.** Codex sends
 > a three-part `client_version` query value; prerelease builds retain their

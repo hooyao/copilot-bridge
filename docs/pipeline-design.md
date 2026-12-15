@@ -860,11 +860,15 @@ Ownership is strict:
     alias from a validated catalog rather than advertising a later fallback's limit.
     A validated cross-model target with missing or inconsistent limits is likewise
     hidden; only direct models retain reviewed source limits when live limits cannot map.
-    `auto_compact_token_limit` is the lower of 85% total and 97.5% maximum
+  Total, prompt, and output must be positive. Prompt and output are independent
+  maxima sharing one window. Each may reach the total, even when their sum
+  exceeds it. Neither may exceed the total on its own.
+  `auto_compact_token_limit` is the lower of 85% total and 97.5% maximum
   prompt, additionally capped by `max_prompt_tokens - max_output_tokens - 16,000`
   whenever that budget leaves at least 1,000 tokens, then rounded down to 1,000.
-  A full output reserve that cannot fit leaves the existing positive percentage
-  policy in effect without hiding a valid model or alias. Invalid or missing
+  For 1,050,000 total and prompt with 128,000 output, the 85% ceiling wins
+  and rounds down to 892,000. If the full output reserve cannot fit, keep the
+  positive percentage threshold and model or alias availability. Invalid or missing
   limits do not raise the validated exact-version baseline.
 - **The bridge owns the safe join.** Apart from the three explicitly reviewed,
   digest-pinned supplements above, live-only models are never synthesized,
@@ -1927,10 +1931,11 @@ an alternative disabled Claude Code → GPT example:
 
 Note:
 - The active route keeps the reviewed `gpt-5.6-sol` Codex client catalog identity
-  while resolving upstream to Astra. Live probes establish Astra's narrower effort
-  set and 1,000,000/872,000 Copilot context/prompt limits; catalog projection uses
-  those target limits under the source slug. Config migration preserves an existing
-  installation's complete Locations array, so upgrades opt in by adding the block.
+  while resolving upstream to Astra. The catalog projects Astra's live limits
+  under the source slug. The December 2026 limits of 1,050,000 total and prompt
+  with 128,000 output yield a compaction threshold of 892,000 tokens.
+  Config migration preserves the existing Locations array, so upgraded
+  installations opt in by adding the block.
 - The alternative example routes Claude Code's `claude-opus-5-5` to the reviewed
   Codex client model `gpt-5.6-sol`. The `EffortMap max→xhigh` is an **optional down-tier**:
   unlike gpt-5.5, gpt-5.6-sol (the "xlarge" effort profile) accepts `max`
@@ -2071,9 +2076,8 @@ Complete GPT-6.2 Codex resources are pinned in the supplemental catalog with
 official commit and SHA-256 provenance, supplement missing exact slugs, and
 defer to newer same-slug baselines. Both resources require Codex 0.166.0.
 Projection removes probed-rejected Ultra without changing pinned source records.
-Inconsistent 1,050,000 total / 1,050,000 prompt / 128,000 output hints retain
-official context/maximum/compaction values (Astra 272,000/872,000/null;
-Sol 500,000/872,000/null). Real Codex 0.167.0-alpha.4.1 lists one visible
+Both models share GPT-6.3 Astra's reported 1,050,000 total / 1,050,000 prompt /
+128,000 output limits. Real Codex 0.167.0-alpha.4.1 lists one visible
 exact-id row for each with only accepted efforts, and completes multi-tool
 tasks with matching call/output histories and clean client-owned SQLite logs.
 Utility and MAI 2 are verified by explicit id; no client resource is invented.

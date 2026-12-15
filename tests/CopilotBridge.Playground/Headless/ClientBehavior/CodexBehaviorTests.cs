@@ -324,6 +324,33 @@ public class CodexBehaviorTests
             resolvedModel: model);
     }
 
+    private const string Astra63ToolTask =
+        "Use separate tool calls and inspect every result. "
+        + "Create numbers.csv with header value and rows 43, 47, 53. "
+        + "Read numbers.csv, compute the sum and product using a tool, and save both to summary.txt. "
+        + "Edit summary.txt to append astra63_verified, then read both files to check your work. "
+        + "Report the sum, product, and exact final line.";
+
+    // No local window or compaction overrides. Check thread/tokenUsage/updated
+    // for 997,500 effective tokens (95% of 1,050,000) alongside tool execution.
+    [Fact]
+    public async Task Codex_Gpt63Astra_SharedContextWindow_ExecutesLiveTools_ForVerdict()
+    {
+        using var credential = await StageDirectCredentialFromGitHubCliAsync();
+        const string model = "gpt-6.3-astra";
+        await DriveAndRecordAsync(
+            "codex-gpt63-astra-shared-window", Astra63ToolTask,
+            modelReasoningEffort: "low",
+            expectedCodexVersion: "0.178.0-alpha.5",
+            bridgeBinaryDirectory: Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_NATIVE_BINARY_DIRECTORY"),
+            credentialSourceDirectory: credential.Path,
+            credentialStagingMode: CredentialStagingMode.PurposeBuiltDirectVersionTwo,
+            model: model,
+            requiredListedModel: model,
+            requiredListedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "persistent"],
+            resolvedModel: model);
+    }
+
     [Theory]
     [InlineData("low")]
     [InlineData("persistent")]
@@ -332,19 +359,13 @@ public class CodexBehaviorTests
         const string model = "gpt-6.3-astra";
         var source = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_CUSTOM_CREDENTIAL_SOURCE_DIRECTORY")
             ?? throw new InvalidOperationException("Set the custom OAuth credential source directory.");
-        const string prompt =
-            "Use separate tool calls and inspect every result. "
-            + "Create numbers.csv with header value and rows 43, 47, 53. "
-            + "Read numbers.csv, compute the sum and product using a tool, and save both to summary.txt. "
-            + "Edit summary.txt to append astra63_verified, then read both files to check your work. "
-            + "Report the sum, product, and exact final line.";
         var audioPath = effort == "persistent"
             ? Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_ASTRA_AUDIO_FILE")
                 ?? throw new InvalidOperationException("Set COPILOT_BRIDGE_TEST_ASTRA_AUDIO_FILE to the spoken WAV fixture.")
             : null;
         var task = audioPath is null
-            ? prompt
-            : prompt + " Transcribe the attached recording and append the last three spoken words to summary.txt before reading it back. Finish immediately after reporting the result.";
+            ? Astra63ToolTask
+            : Astra63ToolTask + " Transcribe the attached recording and append the last three spoken words to summary.txt before reading it back. Finish immediately after reporting the result.";
         await DriveAndRecordAsync(
             "codex-gpt63-astra-" + effort, task,
             modelReasoningEffort: effort,
@@ -1406,10 +1427,12 @@ public class CodexBehaviorTests
         JsonArray? injectedItems = null,
         ServeScenario scenario = ServeScenario.Passthrough,
         string? resolvedModel = null,
-        string? localAudioPath = null)
+        string? localAudioPath = null,
+        string? bridgeBinaryDirectory = null)
     {
         await using var bridge = await ServeProcess.StartAsync(new ServeInvocation(
             scenario,
+            BridgeBinaryDirectory: bridgeBinaryDirectory,
             ForceCapiForbiddenOnce: forceCapiForbiddenOnce,
             CredentialSourceDirectory: credentialSourceDirectory,
             CredentialStagingMode: credentialStagingMode,

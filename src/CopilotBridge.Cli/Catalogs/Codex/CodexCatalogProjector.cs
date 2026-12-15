@@ -352,9 +352,12 @@ internal sealed class CodexCatalogProjector
         total = 0;
         compact = 0;
         var limits = model.Capabilities?.Limits;
+        // Prompt and output are independent ceilings on a shared window.
+        // Copilot can advertise the entire window as prompt capacity (e.g. Astra).
         if (limits?.MaxContextWindowTokens is not > 0 || limits.MaxPromptTokens is not > 0 ||
             limits.MaxOutputTokens is not > 0 ||
-            (long)limits.MaxPromptTokens.Value + limits.MaxOutputTokens.Value > limits.MaxContextWindowTokens.Value)
+            limits.MaxPromptTokens > limits.MaxContextWindowTokens ||
+            limits.MaxOutputTokens > limits.MaxContextWindowTokens)
             return false;
         total = limits.MaxContextWindowTokens.Value;
         var totalPolicy = total * 85L / 100L;

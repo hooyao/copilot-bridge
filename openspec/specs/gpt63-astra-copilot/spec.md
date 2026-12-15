@@ -14,7 +14,8 @@ omit the unsupported Fast tier and Ultra option.
 #### Scenario: Catalog supports a live Astra model
 
 - **WHEN** a Codex catalog request resolves an exact Astra that Copilot advertises for Responses
-- **THEN** it includes one visible supported Astra row and retains the reviewed context limits when discovery limits conflict
+- **THEN** it includes one visible supported Astra row and applies the shared-window rules of the Codex model catalog
+- **AND** when the live prompt and total are both 1,050,000 with 128,000 maximum output, both context fields are 1,050,000 and auto-compaction starts at 892,000
 
 #### Scenario: Codex selects Persistent
 
