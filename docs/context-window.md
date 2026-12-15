@@ -68,15 +68,14 @@
   output tokens, and a real Codex-shaped request reported 310,465 input tokens
   with HTTP 200. Select it explicitly; it is absent from the official Codex
   catalog and the bridge does not invent a model-catalog entry for it.
-- **Astra's current discovery hint is internally inconsistent**: historical direct
-  probes established 1,000,000 total / 872,000 prompt / 128,000 output, but those
-  measurements are not a guarantee of the current catalog projection. The
-  documented `/models` hint reports 1,050,000 prompt plus 128,000 output inside
-  1,050,000 total. A direct Astra catalog entry therefore retains its reviewed
-  baseline resource. The fresh-install `gpt-5.6-sol -> gpt-6-astra` alias is hidden
-  from a validated catalog while its target limits cannot map safely; it does not
-  inherit literal Sol's 778,000 threshold. Missing live-overlay data follows the
-  separate reviewed-baseline degradation contract.
+- **Astra shares its total window between input and output.** The 2026-12-15
+  Copilot catalog reports 1,050,000 total / 1,050,000 prompt / 128,000 output
+  for `gpt-6-astra`. Each maximum independently fits the shared window. The
+  direct entry and the fresh-install `gpt-5.6-sol -> gpt-6-astra` alias receive
+  1,050,000 for both context fields. The 85% ceiling rounds down to 892,000
+  for auto-compaction, leaving 158,000 for output and other history growth.
+  Missing, non-positive, or individually oversized limits still preserve the
+  direct baseline and hide cross-model aliases in a validated catalog.
 - **GPT-6 Luna and Sol use Copilot's 1M-class deployment**: live Copilot reports
   1,000,000 total / 872,000 prompt / 128,000 output for both exact ids, and a
   real Codex-shaped 310,101-token request succeeded. Their reviewed official
@@ -101,23 +100,21 @@
   922,000 prompt / 128,000 output. Both support explicit-id inference; neither
   currently has a complete official Codex picker resource to supplement.
   `gpt-6.1-terra` reports 1,000,000 total / 1,000,000 prompt / 128,000 output,
-  which is inconsistent. `/codex/models` therefore keeps its official Codex
-  resource's 500,000 context / 872,000 maximum context / null explicit compaction
-  threshold until coherent live limits permit the normal uplift. All are
-  discovery metadata, not near-limit prompt admission results.
+  so `/codex/models` projects 1,000,000 total context and an 850,000-token
+  compaction threshold. These values come from discovery metadata.
 
 - **2026-12-14 addition:** `gpt-6.3-astra` reports 1,050,000 total /
-  1,050,000 prompt / 128,000 output. The overlapping limits keep the official
-  Codex resource's 272,000 context, 872,000 maximum context, and null explicit
-  compaction threshold. The pinned resource specifies Codex 0.177.0 as its
-  minimum client version. The public OpenAI model page describes the separate
-  OpenAI deployment's 922,000 maximum input tokens.
+  1,050,000 prompt / 128,000 output. The bridge projects 1,050,000 context
+  and maximum context with auto-compaction at 892,000. On 2026-12-15 Codex
+  0.178.0-alpha.5 reported 997,500 effective tokens (95%) during a live
+  multi-tool task, up from 258,400. A separate replay of captured Codex
+  bytes with extra user text completed with 901,691 input tokens. The exact
+  admission ceiling remains untested. The pinned resource requires Codex 0.177.0.
 
 - **2026-11-18 additions:** exact `gpt-6.2-astra` and `gpt-6.2-sol` both report
-  1,050,000 total / 1,050,000 prompt / 128,000 output. Prompt plus output exceeds
-  total, so the projector preserves their official Codex limits: Astra 272,000
-  context, Sol 500,000 context, both 872,000 maximum context and null explicit
-  compaction thresholds. The complete official resources require Codex 0.166.0;
+  1,050,000 total / 1,050,000 prompt / 128,000 output. Both receive the same
+  1,050,000 context and 892,000 compaction threshold as GPT-6.3 Astra.
+  The complete official resources require Codex 0.166.0 and their
   live picker efforts exclude rejected Ultra. `gpt-5.6-luna-utility` and
   `mai-code-2` report coherent 1,050,000 / 922,000 / 128,000 limits but have no
   complete official picker resource; explicit-id execution is verified without

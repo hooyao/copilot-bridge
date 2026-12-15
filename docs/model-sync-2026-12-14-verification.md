@@ -48,9 +48,10 @@ tool. The low run manifest is
 `codex-gpt63-astra-persistent-20261214-030641-468.json`.
 
 Copilot discovery reports 1,050,000 total, 1,050,000 prompt, and 128,000 output.
-The inconsistent sum retains the official Codex limits of 272,000 context,
+The December 14 build retained the official Codex limits of 272,000 context,
 872,000 maximum, and a null explicit compaction threshold. The projected row
-retains the official text, image, and audio modalities.
+retained the official text, image, and audio modalities. See the
+[December 15 shared-window verification](context-window.md) for the revised limits.
 
 The solution built with zero warnings and errors. All 2,111 unit tests and the
 10 targeted live tests passed. The from-contract ordered-media test reproduced

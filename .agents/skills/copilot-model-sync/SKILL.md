@@ -283,11 +283,13 @@ Full worked example (Sonnet 5): `references/add-model-walkthrough.md`. The loop:
    Codex-owned resources for Grok, MAI, or another vendor.
    Review the full metadata projection too: `context_window`, `max_context_window`,
    `auto_compact_token_limit`, `default_reasoning_level`, visibility, availability,
-   and minimum client version. Client-owned fields stay official; backend-owned
-   capacity updates require positive coherent live total/prompt/output limits.
-   If prompt plus output exceeds total, retain the reviewed official limits and
-   compaction behavior (including null) and report that limitation. Do not repair
-   inconsistent discovery metadata by guessing a capacity or changing pinned bytes.
+   and minimum client version. Keep client-owned fields official. Require positive
+   total, prompt, and output limits. Prompt and output share the total window,
+   so compare each maximum independently with the total. Their sum may exceed it.
+   Verify the output reserve and percentage ceilings in the projected threshold.
+   For missing or invalid limits retain the direct model's reviewed limits and
+   compaction behavior (including null) and hide cross-model aliases. Never guess
+   a capacity or change pinned bytes.
 6. **Tests (from the contract, not the code).** Add from-contract unit tests
    asserting the profile's behavior (see `ProfileAdjusterTests`,
    `CodexRoutingAndCatalogTests`) and **mutation-check** each new assertion:

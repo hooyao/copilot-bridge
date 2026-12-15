@@ -194,8 +194,9 @@ flagship Codex identity `gpt-5.6-sol` to `gpt-6-astra`:
 OpenAI's Astra migration guide and live Copilot probes agree that Astra accepts
 `low/medium/high/xhigh/max` and rejects `none/minimal`, hence the explicit map.
 The exact match leaves Luna, Terra, and Sol Fast direct. `GET /codex/models`
-retains the source slug/instructions but projects Astra's live 1,000,000 total /
-872,000 prompt limit, so the client compacts for the backend it actually reaches.
+retains the source slug and instructions and projects Astra's live limits.
+With 1,050,000 total and prompt tokens and 128,000 maximum output tokens, the
+alias receives a 1,050,000-token window and auto-compacts at 892,000 tokens.
 Catalog projection applies a routed target only when the first potentially matching
 Location is unconditional for that source model. If an earlier effort/header rule
 could select another target, the validated catalog hides the alias instead of

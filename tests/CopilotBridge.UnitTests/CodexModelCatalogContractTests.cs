@@ -216,16 +216,15 @@ public sealed class CodexModelCatalogContractTests
         Assert.Equal("low", model.GetProperty("default_reasoning_level").GetString());
     }
 
-    // Contract: official complete GPT-6.2 resources fill old catalogs; a newer
-    // same-slug baseline wins. Inconsistent live prompt+output limits cannot
-    // raise context or invent compaction; Ultra is never offered by Copilot.
+    // Official resources own instructions. The live shared window applies to
+    // both supplements and newer same-slug baselines. Copilot rejects Ultra.
     [Theory]
-    [InlineData("gpt-6.2-astra", false, 272_000)]
-    [InlineData("gpt-6.2-astra", true, 272_000)]
-    [InlineData("gpt-6.2-sol", false, 500_000)]
-    [InlineData("gpt-6.2-sol", true, 500_000)]
+    [InlineData("gpt-6.2-astra", false)]
+    [InlineData("gpt-6.2-astra", true)]
+    [InlineData("gpt-6.2-sol", false)]
+    [InlineData("gpt-6.2-sol", true)]
     public void NovemberGpt62Picker_UsesOfficialResourcesAndOnlyLiveEfforts(
-        string slug, bool newerBaseline, int contextWindow)
+        string slug, bool newerBaseline)
     {
         var baseline = LoadBaseline();
         Assert.DoesNotContain(baseline.Models, row => row.GetProperty("slug").GetString() == slug);
@@ -245,9 +244,9 @@ public sealed class CodexModelCatalogContractTests
         AssertGpt61PickerEfforts(model);
         Assert.Contains(official.GetProperty("supported_reasoning_levels").EnumerateArray(),
             row => row.GetProperty("effort").GetString() == "ultra");
-        Assert.Equal(contextWindow, model.GetProperty("context_window").GetInt32());
-        Assert.Equal(872_000, model.GetProperty("max_context_window").GetInt32());
-        Assert.Equal(JsonValueKind.Null, model.GetProperty("auto_compact_token_limit").ValueKind);
+        Assert.Equal(1_050_000, model.GetProperty("context_window").GetInt32());
+        Assert.Equal(1_050_000, model.GetProperty("max_context_window").GetInt32());
+        Assert.Equal(892_000, model.GetProperty("auto_compact_token_limit").GetInt32());
         Assert.True(JsonElement.DeepEquals(source.GetProperty("model_messages"), model.GetProperty("model_messages")));
         if (!newerBaseline)
             Assert.Equal(official.GetProperty("model_messages").GetProperty("instructions_template").GetString(),
@@ -276,9 +275,9 @@ public sealed class CodexModelCatalogContractTests
         Assert.Equal("0.177.0", model.GetProperty("minimal_client_version").GetString());
         Assert.Equal(source.GetProperty("description").GetString(), model.GetProperty("description").GetString());
         Assert.True(JsonElement.DeepEquals(source.GetProperty("model_messages"), model.GetProperty("model_messages")));
-        Assert.Equal(272_000, model.GetProperty("context_window").GetInt32());
-        Assert.Equal(872_000, model.GetProperty("max_context_window").GetInt32());
-        Assert.Equal(JsonValueKind.Null, model.GetProperty("auto_compact_token_limit").ValueKind);
+        Assert.Equal(1_050_000, model.GetProperty("context_window").GetInt32());
+        Assert.Equal(1_050_000, model.GetProperty("max_context_window").GetInt32());
+        Assert.Equal(892_000, model.GetProperty("auto_compact_token_limit").GetInt32());
         Assert.Equal("low", model.GetProperty("default_reasoning_level").GetString());
         Assert.Equal(["low", "medium", "high", "xhigh", "max", "persistent"],
             model.GetProperty("supported_reasoning_levels").EnumerateArray()
@@ -316,9 +315,7 @@ public sealed class CodexModelCatalogContractTests
     public void Gpt61TerraPickerPreservesOfficialResourceAndFiltersRejectedUltra(bool newerBaseline)
     {
         // Contract: old clients get a complete official supplement; a same-slug
-        // newer baseline wins. Copilot rejects Ultra in both cases. Its live
-        // 1M prompt + 128K output exceeds the reported 1M total, so retain the
-        // reviewed official limits rather than inventing a larger window.
+        // newer baseline wins. Both use Terra's shared 1M window without Ultra.
         const string slug = "gpt-6.1-terra";
         var baseline = LoadBaseline();
         Assert.DoesNotContain(baseline.Models, row => row.GetProperty("slug").GetString() == slug);
@@ -338,9 +335,9 @@ public sealed class CodexModelCatalogContractTests
         AssertGpt61PickerEfforts(model);
         Assert.Contains(official.GetProperty("supported_reasoning_levels").EnumerateArray(),
             level => level.GetProperty("effort").GetString() == "ultra");
-        Assert.Equal(500_000, model.GetProperty("context_window").GetInt32());
-        Assert.Equal(872_000, model.GetProperty("max_context_window").GetInt32());
-        Assert.Equal(JsonValueKind.Null, model.GetProperty("auto_compact_token_limit").ValueKind);
+        Assert.Equal(1_000_000, model.GetProperty("context_window").GetInt32());
+        Assert.Equal(1_000_000, model.GetProperty("max_context_window").GetInt32());
+        Assert.Equal(850_000, model.GetProperty("auto_compact_token_limit").GetInt32());
         var template = source.GetProperty("model_messages").GetProperty("instructions_template").GetString();
         Assert.False(string.IsNullOrWhiteSpace(template));
         Assert.Equal(template, model.GetProperty("model_messages").GetProperty("instructions_template").GetString());
@@ -392,6 +389,9 @@ public sealed class CodexModelCatalogContractTests
     // the existing positive policy and model availability, not invalidate capacity.
     [Theory]
     [InlineData(1_050_000, 922_000, 128_000, 778_000)]
+    [InlineData(1_050_000, 922_000, 128_001, 777_000)]
+    [InlineData(1_050_000, 1_050_000, 128_000, 892_000)]
+    [InlineData(256_000, 128_000, 256_000, 124_000)]
     [InlineData(1_000_000, 872_000, 128_000, 728_000)]
     [InlineData(400_000, 272_000, 128_000, 128_000)]
     [InlineData(264_000, 128_000, 64_000, 48_000)]
@@ -444,7 +444,7 @@ public sealed class CodexModelCatalogContractTests
     [InlineData(null)]
     [InlineData(0)]
     [InlineData(-1)]
-    [InlineData(128001)]
+    [InlineData(1_050_001)]
     public void MissingOrInconsistentOutputLimitNeverRaisesTheReviewedBaseline(int? output)
     {
         var baseline = LoadBaseline();
@@ -454,6 +454,8 @@ public sealed class CodexModelCatalogContractTests
 
         Assert.True(JsonElement.DeepEquals(
             before.GetProperty("context_window"), after.GetProperty("context_window")));
+        Assert.True(JsonElement.DeepEquals(
+            before.GetProperty("max_context_window"), after.GetProperty("max_context_window")));
         Assert.True(JsonElement.DeepEquals(
             before.GetProperty("auto_compact_token_limit"),
             after.GetProperty("auto_compact_token_limit")));
@@ -612,21 +614,25 @@ public sealed class CodexModelCatalogContractTests
         Assert.Equal(728_000, alias.GetProperty("auto_compact_token_limit").GetInt32());
     }
 
-    [Fact]
-    public void ConfiguredModelLocationProjectsResolvedAstraLimitsUnderGpt56Slug()
+    [Theory]
+    [InlineData(1_000_000, 872_000, 728_000)]
+    [InlineData(1_050_000, 1_050_000, 892_000)]
+    public void ConfiguredModelLocationProjectsResolvedAstraLimitsUnderGpt56Slug(
+        int total, int prompt, int compact)
     {
         var projector = ConfiguredAstraProjector();
 
         var result = projector.Project(
             Version("0.144.1"),
             LoadBaseline(),
-            [Live("gpt-6-astra", 1_000_000, 872_000, 128_000)],
+            [Live("gpt-6-astra", total, prompt, 128_000)],
             liveOverlayValidated: true);
         var alias = Find(result.Models, "gpt-5.6-sol");
 
         Assert.True(alias.GetProperty("supported_in_api").GetBoolean());
-        Assert.Equal(1_000_000, alias.GetProperty("context_window").GetInt32());
-        Assert.Equal(728_000, alias.GetProperty("auto_compact_token_limit").GetInt32());
+        Assert.Equal(total, alias.GetProperty("context_window").GetInt32());
+        Assert.Equal(total, alias.GetProperty("max_context_window").GetInt32());
+        Assert.Equal(compact, alias.GetProperty("auto_compact_token_limit").GetInt32());
     }
 
     [Fact]
