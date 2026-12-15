@@ -149,9 +149,19 @@ internal static class CodexResponsesEndpoint
                     vision: passthroughBody.AsSpan().IndexOf("\"input_image\""u8) >= 0, ct: ct);
                 responseStatus = upstreamStatus = (int)raw.StatusCode;
                 summary.Streaming = raw.Content.Headers.ContentType?.MediaType == "text/event-stream";
-                responseBody = passthroughResponse = await OpenAiPassthrough.RelayAsync(httpCtx, raw,
-                    timeout.Value.StreamIdleTimeoutSeconds, audit.NewCapture());
-                responseBodyLen = responseBody.Length;
+                try
+                {
+                    responseBody = passthroughResponse = await OpenAiPassthrough.RelayAsync(httpCtx, raw,
+                        timeout.Value.StreamIdleTimeoutSeconds, audit.NewCapture());
+                    responseBodyLen = responseBody.Length;
+                }
+                catch when (httpCtx.Response.HasStarted)
+                {
+                    // An interrupted raw stream has no translated failure event.
+                    // Abort the transfer so clients cannot mistake it for clean EOF.
+                    httpCtx.Abort();
+                    throw;
+                }
                 return;
             }
             if (clientBody is null)

@@ -126,6 +126,8 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
             {
                 api = "openai-responses";
                 url = connection.CodexBaseUrl;
+                // December 2026: Grok 4.7 now accepts max, including a
+                // captured Pi tool request (AccountModelContractTests).
                 efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
                 compat = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
             }

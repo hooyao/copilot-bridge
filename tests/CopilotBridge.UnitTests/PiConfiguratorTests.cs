@@ -99,6 +99,7 @@ public sealed class PiConfiguratorTests
             },
             model => AssertModel(model!, "grok-4.7", "openai-responses", "/openai", true));
         Assert.Null(models[0]!["thinkingLevelMap"]!["xhigh"]);
+        Assert.Equal("max", models[3]!["thinkingLevelMap"]!["max"]!.GetValue<string>());
     }
 
     [Fact]

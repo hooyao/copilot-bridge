@@ -86,9 +86,13 @@ public sealed class AccountModelContractTests
             Assert.NotEmpty(JsonNode.Parse(result)!["data"]![0]!["embedding"]!.AsArray());
         }
 
-        var grok = await PostAsync("/openai/responses",
-            """{"model":"grok-4.7","input":"Reply OK.","stream":true}""");
-        Assert.Contains("response.completed", grok);
+        foreach (var effort in new[] { "minimal", "low", "medium", "high", "xhigh", "max" })
+        {
+            var grok = await PostAsync("/openai/responses", $$"""
+                {"model":"grok-4.7","input":"Reply OK.","stream":true,"reasoning":{"effort":"{{effort}}"} }
+                """);
+            Assert.Contains("response.completed", grok);
+        }
         const string rejected = """{"model":"grok-4.7","input":"Reply OK.","reasoning":{"effort":"none"},"stream":true}""";
         using var client = new PlaygroundClient(credential.Path);
         var (status, error) = await client.TryPostResponsesAsync(rejected);

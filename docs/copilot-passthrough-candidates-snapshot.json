@@ -1,6 +1,7 @@
 {
   "_meta": {
     "date": "2026-11-18",
+    "grok_4_7_effort_rechecked": "2026-12-15",
     "contract": "Backend observations only. No native Codex compatibility, picker resource, or request coercions are implied."
   },
   "models": {
@@ -38,11 +39,11 @@
           "low",
           "medium",
           "high",
-          "xhigh"
+          "xhigh",
+          "max"
         ],
         "rejected": [
           "none",
-          "max",
           "ultra"
         ]
       },
