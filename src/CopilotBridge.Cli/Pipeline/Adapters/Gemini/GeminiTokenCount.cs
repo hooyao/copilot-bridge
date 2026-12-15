@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Pipeline.Adapters.Gemini;
 
@@ -50,7 +49,7 @@ internal static class GeminiTokenCount
             }
         }
 
-        var count = new JsonObject { ["model"] = GeminiNeon.ModelId, ["messages"] = messages };
+        var count = new JsonObject { ["model"] = interaction["model"]!.DeepClone(), ["messages"] = messages };
         if (interaction["system_instruction"] is { } system)
             count["system"] = system.DeepClone();
         if (interaction["tools"] is JsonArray tools)

@@ -145,6 +145,11 @@ internal sealed class CopilotClient(
         PostGenerationAsync("/chat/completions", UpstreamHttpClientNames.ChatCompletions,
             body, vision, copilotHeaderOverrides, ct);
 
+    public ValueTask<HttpResponseMessage> PostEmbeddingsAsync(
+        ReadOnlyMemory<byte> body, CancellationToken ct = default) =>
+        PostGenerationAsync("/embeddings", UpstreamHttpClientNames.Metadata,
+            body, vision: false, copilotHeaderOverrides: null, ct);
+
     public ValueTask<HttpResponseMessage> PostInteractionsAsync(
         ReadOnlyMemory<byte> body,
         bool vision = false,

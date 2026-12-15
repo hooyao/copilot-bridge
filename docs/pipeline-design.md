@@ -1562,14 +1562,21 @@ basis.
 
 ## 7. Routing semantics
 
-Copilot's Google model `gemini-4-neon` has live generation endpoints at
-`/chat/completions` and `/interactions`. The direct `/responses`,
-`/v1/messages`, and Google `generateContent` generation requests were
-rejected. The Neon integration uses the bridge's authenticated transport for
-these fixed Copilot destinations. The Pi Chat Completions edge keeps its native
-request and response bytes. Claude Code and Codex require translation through
-the shared Anthropic-shaped IR. Gemini CLI and Antigravity CLI speak the
-Gemini Developer API at the bridge edge and need a Gemini-specific adapter.
+Gemini 4 Carbon, Hydrogen and Neon use Chat Completions for translated
+Messages and Responses. Native Gemini uses Interactions. Discovery intersects
+verified IDs with the account's enabled Interactions models. The path selects
+the model for generation, counting and response metadata. Conflicting body
+model IDs are invalid.
+
+Native Chat Completions and Embeddings pass through at
+`/openai/chat/completions` and `/openai/embeddings` (also under `/codex`).
+Exact `grok-4.7` Responses requests take the byte-preserving path before
+Codex translation. These direct routes use fixed Copilot endpoints, bypass
+IR-specific locations and profile rewrites, and preserve upstream errors.
+Pi uses native Gemini, Responses or Chat Completions for these chat models.
+Legacy Azure chat IDs lack advertised endpoints and require exact live
+verification before inclusion.
+
 See the [Neon design](../openspec/changes/archive/2026-12-08-add-gemini-neon-client-support/design.md)
 for the wire evidence and remaining protocol gates.
 
@@ -2083,8 +2090,8 @@ tasks with matching call/output histories and clean client-owned SQLite logs.
 Utility and MAI 2 are verified by explicit id; no client resource is invented.
 Grok 4.6/4.7 observations live in
 `copilot-passthrough-candidates-snapshot.json`, outside the coercing profile
-catalog: both reject custom grammar tools, and no Grok route or native-client
-promise is added. Claude models were excluded by account-access scope.
+catalog. The December 15 route forwards Grok 4.7 requests unchanged,
+including custom grammar tools that Copilot may reject. Claude models were excluded by account-access scope.
 
 1. Run `tests/CopilotBridge.Playground/CopilotGapProbes.DumpClaudeModelsAndCapabilities`
    to see what Copilot exposes on the current account.

@@ -20,7 +20,7 @@ namespace CopilotBridge.Cli.Endpoints.Gemini;
 
 internal static class GeminiModelsEndpoint
 {
-    private const string ModelsPath = "/gemini/" + GeminiNeon.NativeApiVersion + "/models";
+    private const string ModelsPath = "/gemini/" + GeminiModels.NativeApiVersion + "/models";
     private const string CountPath = "/v1/messages/count_tokens";
     private const string InteractionsPath = "/interactions";
     private static readonly IReadOnlyDictionary<string, string> NoHeaders =
@@ -36,22 +36,23 @@ internal static class GeminiModelsEndpoint
 
     private static async Task ListModelsAsync(HttpContext context, ICopilotClient copilot)
     {
-        var model = await FindModelAsync(context, copilot);
-        if (context.Response.HasStarted) return;
-        var items = model is null ? new JsonArray() : new JsonArray(Describe(model));
+        var models = await DiscoverAsync(context, copilot);
+        if (models is null) return;
+        var items = new JsonArray(models.Select(Describe).ToArray());
         await WriteJsonAsync(context.Response, new JsonObject { ["models"] = items }, context.RequestAborted);
     }
 
     private static async Task GetModelAsync(HttpContext context, string model, ICopilotClient copilot)
     {
         var ct = context.RequestAborted;
-        if (model != GeminiNeon.ModelId)
+        if (!GeminiModels.IsKnown(model))
         {
             await WriteErrorAsync(context.Response, 404, "This Gemini model is unavailable.", ct);
             return;
         }
-        var discovered = await FindModelAsync(context, copilot);
-        if (context.Response.HasStarted) return;
+        var models = await DiscoverAsync(context, copilot);
+        if (models is null) return;
+        var discovered = models.FirstOrDefault(item => item.Id == model);
         if (discovered is null)
         {
             await WriteErrorAsync(context.Response, 404, "This Gemini model is unavailable.", ct);
@@ -60,13 +61,13 @@ internal static class GeminiModelsEndpoint
         await WriteJsonAsync(context.Response, Describe(discovered), ct);
     }
 
-    private static async Task<CopilotModel?> FindModelAsync(HttpContext context, ICopilotClient copilot)
+    private static async Task<IEnumerable<CopilotModel>?> DiscoverAsync(HttpContext context, ICopilotClient copilot)
     {
         var ct = context.RequestAborted;
         try
         {
             var models = await copilot.GetModelsAsync(ct);
-            return models.Data.FirstOrDefault(GeminiNeon.SupportsNativeGateway);
+            return models.Data.Where(GeminiModels.SupportsNativeGateway).DistinctBy(item => item.Id);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -80,7 +81,7 @@ internal static class GeminiModelsEndpoint
         var result = new JsonObject
         {
             ["name"] = "models/" + model.Id,
-            ["displayName"] = model.Name ?? "Gemini 4 Neon",
+            ["displayName"] = model.Name ?? model.Id,
             ["supportedGenerationMethods"] = new JsonArray("generateContent", "countTokens"),
         };
         if (model.Capabilities?.Limits is { } limits)
@@ -103,11 +104,12 @@ internal static class GeminiModelsEndpoint
         var ct = context.RequestAborted;
         var split = operation.IndexOf(':');
         var downstream = context.Response;
-        if (split <= 0 || operation[..split] != GeminiNeon.ModelId)
+        if (split <= 0 || !GeminiModels.IsKnown(operation[..split]))
         {
             await WriteErrorAsync(downstream, 404, "This Gemini model is unavailable.", ct);
             return;
         }
+        var model = operation[..split];
         var method = operation[(split + 1)..];
         var streaming = method == "streamGenerateContent";
         var count = method == "countTokens";
@@ -138,7 +140,7 @@ internal static class GeminiModelsEndpoint
                         throw new GeminiRequestException("generateContentRequest must be the only input to countTokens.");
                     input = nested.AsObject();
                 }
-                var interaction = GeminiInteractionRequest.Build(input, streaming);
+                var interaction = GeminiInteractionRequest.Build(input, model, streaming);
                 includeThoughts = interaction["generation_config"]?["thinking_summaries"]?.GetValue<string>() == "auto";
                 outbound = JsonSerializer.SerializeToUtf8Bytes(
                     count ? GeminiTokenCount.Build(interaction) : interaction, JsonContext.Default.JsonObject);
@@ -171,7 +173,7 @@ internal static class GeminiModelsEndpoint
             {
                 if (upstream.Content.Headers.ContentType?.MediaType != "text/event-stream")
                     throw new UpstreamResponseFailedException("expected_interactions_sse");
-                await RelayAsync(upstream, downstream, capture, timeout.Value.StreamIdleTimeoutSeconds, includeThoughts, ct);
+                await RelayAsync(upstream, downstream, capture, timeout.Value.StreamIdleTimeoutSeconds, model, includeThoughts, ct);
                 return;
             }
 
@@ -185,7 +187,7 @@ internal static class GeminiModelsEndpoint
                     ["totalTokens"] = json["input_tokens"]?.DeepClone()
                         ?? throw new UpstreamResponseFailedException("missing_input_tokens"),
                 }
-                : GeminiInteractionResponse.TranslateBuffered(json, includeThoughts);
+                : GeminiInteractionResponse.TranslateBuffered(json, model, includeThoughts);
             await WriteJsonAsync(downstream, result, ct);
         }
         catch (BadHttpRequestException ex) when (!downstream.HasStarted)
@@ -219,7 +221,7 @@ internal static class GeminiModelsEndpoint
     }
 
     private static async Task RelayAsync(HttpResponseMessage upstream, HttpResponse downstream,
-        RawResponseCapture? capture, int idleSeconds, bool includeThoughts, CancellationToken ct)
+        RawResponseCapture? capture, int idleSeconds, string model, bool includeThoughts, CancellationToken ct)
     {
         downstream.ContentType = "text/event-stream";
         downstream.Headers.CacheControl = "no-cache";
@@ -228,7 +230,7 @@ internal static class GeminiModelsEndpoint
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         await using var events = SseParser.Create(stream).EnumerateAsync(readCts.Token).GetAsyncEnumerator(readCts.Token);
         var reader = new StreamIdleReader(events, readCts, TimeSpan.FromSeconds(idleSeconds), TimeSpan.Zero);
-        var response = new GeminiInteractionResponse(includeThoughts);
+        var response = new GeminiInteractionResponse(model, includeThoughts);
         while (await reader.MoveNextAsync(ct) == StreamReadOutcome.Event)
         {
             var data = events.Current.Data;

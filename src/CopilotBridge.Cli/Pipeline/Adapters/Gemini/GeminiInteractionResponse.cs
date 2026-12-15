@@ -2,12 +2,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Copilot;
-using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Pipeline.Adapters.Gemini;
 
 /// <summary>Shapes Copilot Interaction steps into Gemini Developer API candidates.</summary>
-internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
+internal sealed class GeminiInteractionResponse(string model, bool includeThoughts = false)
 {
     private readonly Dictionary<int, Step> _steps = new();
     private string? _signature;
@@ -16,9 +15,9 @@ internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
 
     public bool Completed { get; private set; }
 
-    public static JsonObject TranslateBuffered(JsonObject interaction, bool includeThoughts = false)
+    public static JsonObject TranslateBuffered(JsonObject interaction, string model, bool includeThoughts = false)
     {
-        var response = new GeminiInteractionResponse(includeThoughts) { _id = ReadString(interaction, "id") };
+        var response = new GeminiInteractionResponse(model, includeThoughts) { _id = ReadString(interaction, "id") };
         var parts = new JsonArray();
         var steps = interaction["steps"]?.AsArray();
         if (steps is null && ReadString(interaction, "status") == "incomplete")
@@ -126,7 +125,7 @@ internal sealed class GeminiInteractionResponse(bool includeThoughts = false)
         var frame = new JsonObject
         {
             ["candidates"] = new JsonArray(candidate),
-            ["modelVersion"] = GeminiNeon.ModelId,
+            ["modelVersion"] = model,
         };
         if (_id is not null) frame["responseId"] = _id;
         if (usage is JsonObject tokens)

@@ -55,10 +55,10 @@ internal sealed class ModelRoutePlanner
         var afterRule = ctx.Request.Body.Model;
         var resolvedEarly = _registry.Resolve(afterRule);
 
-        if (resolvedEarly is { Vendor: BackendVendor.CopilotOpenAi, ModelId: GeminiNeon.ModelId })
+        if (GeminiModels.IsChatTarget(resolvedEarly))
         {
             ctx.Target = resolvedEarly;
-            _log.LogDebug("route planner: '{Requested}' → Neon Chat Completions", requested);
+            _log.LogDebug("route planner: '{Requested}' → '{Target}' via Chat Completions", requested, afterRule);
             return resolvedEarly;
         }
         if (resolvedEarly is { Vendor: BackendVendor.CopilotResponses })

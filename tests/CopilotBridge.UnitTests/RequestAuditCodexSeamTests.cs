@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CopilotBridge.UnitTests;
@@ -152,7 +153,11 @@ public class RequestAuditCodexSeamTests
             }),
             NullLogger<CopilotResponsesStrategy>.Instance);
 
-        var http = new DefaultHttpContext();
+        using var services = new ServiceCollection()
+            .AddSingleton<ICopilotClient>(client)
+            .AddSingleton(Options.Create(timeouts ?? new UpstreamTimeoutOptions()))
+            .BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
         http.Request.Method = "POST";
         http.Request.Path = "/codex/responses";
         http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(requestJson));
@@ -173,6 +178,31 @@ public class RequestAuditCodexSeamTests
             .Select(e => e.Properties.TryGetValue("Payload", out var p) ? p as BridgeIoPayload : null)
             .Where(p => p is not null).Select(p => p!).ToList();
         return new Result(audits, client.LastResponsesBody);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grok_preserves_opaque_tools_exact_bytes_and_upstream_errors(bool rejected)
+    {
+        const string input = """
+            { "input":[{"type":"future_item","model":"gpt-6-sol"}], "model":"grok-4.7",
+              "store":true,"tools":[{"type":"custom","name":"exec","format":{"type":"grammar"}}] }
+            """;
+        var data = rejected
+            ? """{"error":{"type":"invalid_request_error","message":"custom tool unsupported"}}"""
+            : "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"custom_tool_call\",\"input\":\"x\"}}\r\n\r\n";
+        var bytes = Encoding.UTF8.GetBytes(data);
+        var upstream = rejected ? BufferedResponse(bytes) : StreamingResponse(new MemoryStream(bytes));
+        if (rejected) upstream.StatusCode = HttpStatusCode.BadRequest;
+        var result = await RunCodex(input, tracingEnabled: true, upstream);
+        Assert.Equal(Encoding.UTF8.GetBytes(input), result.PostedBody);
+        foreach (var kind in new[] { "inbound-resp", "upstream-resp" })
+        {
+            var response = Assert.Single(result.Audits, row => row.Kind == kind);
+            Assert.Equal(rejected ? 400 : 200, response.Status);
+            Assert.Equal(data, BodyText(response));
+        }
     }
 
     private static string BodyText(BridgeIoPayload p) => Encoding.UTF8.GetString(p.Body, 0, p.BodyLength);

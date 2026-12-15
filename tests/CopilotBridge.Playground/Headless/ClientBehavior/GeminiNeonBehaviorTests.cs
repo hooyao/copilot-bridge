@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using CopilotBridge.Cli.Hosting.ClientConfig;
-using CopilotBridge.Cli.Pipeline.Routing;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -13,11 +12,14 @@ namespace CopilotBridge.Playground.Headless;
 public sealed class GeminiNeonBehaviorTests(ITestOutputHelper output)
 {
     [Theory]
-    [InlineData("gemini-cli")]
-    [InlineData("antigravity")]
-    public async Task Native_Gemini_client_runs_neon_multi_tool_task(string client)
+    [InlineData("gemini-cli", "gemini-4-neon")]
+    [InlineData("gemini-cli", "gemini-4-carbon")]
+    [InlineData("gemini-cli", "gemini-4-hydrogen")]
+    [InlineData("antigravity", "gemini-4-neon")]
+    [InlineData("antigravity", "gemini-4-carbon")]
+    [InlineData("antigravity", "gemini-4-hydrogen")]
+    public async Task Native_Gemini_client_runs_multi_tool_task(string client, string model)
     {
-        const string model = GeminiNeon.ModelId;
         const string prompt = """
             Use your native file tools to read numbers.txt in this workspace. Write their sum
             as the first line of answer.txt and their product as the second line. Then use
@@ -107,7 +109,7 @@ public sealed class GeminiNeonBehaviorTests(ITestOutputHelper output)
         var answer = Path.Combine(work.Path, "answer.txt");
         if (File.Exists(answer)) File.Copy(answer, Path.Combine(bridge.TraceDir, "gemini-answer.txt"));
         var manifest = BehaviorRun.Write(new BehaviorManifest(
-            CaseId: client + "-neon-multiple-tools", Client: client, Route: "/gemini", Model: model,
+            CaseId: $"{client}-{model}-multiple-tools", Client: client, Route: "/gemini", Model: model,
             Scenario: ServeScenario.Passthrough, ClientExitCode: process.ExitCode,
             DurationSeconds: clock.Elapsed.TotalSeconds, TraceDir: bridge.TraceDir,
             DispatchLogPath: null, DispatchSinceUnix: 0, DispatchUntilUnix: 0,

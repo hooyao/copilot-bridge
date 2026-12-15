@@ -75,6 +75,33 @@ public sealed class PiConfiguratorTests
     }
 
     [Fact]
+    public void Additional_account_models_use_verified_routes_and_exclude_disabled_or_unknown_ids()
+    {
+        var plan = Plan("{}", [
+            Model("gemini-4-carbon", "/interactions"),
+            Model("gemini-4-hydrogen", "/interactions"),
+            Model("gemini-4-unverified", "/interactions"),
+            Model("gemini-4-neon", "/interactions") with { Policy = new CopilotModelPolicy { State = "disabled" } },
+            Model("grok-4.7", "/responses"),
+            Model("gpt-4.1-2025-04-14", "") with { SupportedEndpoints = null },
+            Model("gpt-4o", "/responses"),
+            Model("gpt-unknown", "") with { SupportedEndpoints = null },
+        ]);
+        var models = JsonNode.Parse(plan.NewContent)!["providers"]!["copilot-bridge"]!["models"]!.AsArray();
+        Assert.Collection(models,
+            model => AssertModel(model!, "gemini-4-carbon", "google-generative-ai", "/gemini/v1beta", false),
+            model => AssertModel(model!, "gemini-4-hydrogen", "google-generative-ai", "/gemini/v1beta", false),
+            model =>
+            {
+                Assert.Equal("gpt-4.1-2025-04-14", model!["id"]!.GetValue<string>());
+                Assert.Equal("openai-completions", model["api"]!.GetValue<string>());
+                Assert.False(model["reasoning"]!.GetValue<bool>());
+            },
+            model => AssertModel(model!, "grok-4.7", "openai-responses", "/openai", true));
+        Assert.Null(models[0]!["thinkingLevelMap"]!["xhigh"]);
+    }
+
+    [Fact]
     public void Migrates_the_documented_legacy_provider_but_preserves_other_models_json_fields()
     {
         const string original = """

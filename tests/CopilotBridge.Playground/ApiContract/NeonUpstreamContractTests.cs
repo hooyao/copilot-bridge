@@ -171,8 +171,11 @@ public sealed class NeonUpstreamContractTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public async Task Native_Gemini_edge_lists_Neon_and_counts_a_tool_rich_buffered_request()
+    [Theory]
+    [InlineData("gemini-4-neon")]
+    [InlineData("gemini-4-carbon")]
+    [InlineData("gemini-4-hydrogen")]
+    public async Task Native_Gemini_edge_lists_and_counts_a_tool_rich_buffered_request(string id)
     {
         using var credential = await ImagesSdkTests.StageDirectCredentialAsync();
         await using var bridge = await ServeProcess.StartAsync(new ServeInvocation(
@@ -182,10 +185,11 @@ public sealed class NeonUpstreamContractTests(ITestOutputHelper output)
             BridgeBinaryDirectory: Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_NATIVE_BINARY_DIRECTORY")));
         using var http = new HttpClient { BaseAddress = new Uri(bridge.BaseUrl), Timeout = TimeSpan.FromMinutes(2) };
         const string listPath = "/gemini/v1beta/models";
-        const string modelPath = listPath + "/gemini-4-neon";
+        var modelPath = listPath + "/" + id;
         var list = Parse(await http.GetStringAsync(listPath));
-        Assert.Equal("models/gemini-4-neon", Assert.Single(list["models"]!.AsArray())!["name"]!.GetValue<string>());
+        Assert.Single(list["models"]!.AsArray(), row => row!["name"]!.GetValue<string>() == "models/" + id);
         var model = Parse(await http.GetStringAsync(modelPath));
+        Assert.Equal("models/" + id, model["name"]!.GetValue<string>());
         Assert.Contains(model["supportedGenerationMethods"]!.AsArray(), item => item!.GetValue<string>() == "countTokens");
         using var unknown = await http.GetAsync(listPath + "/gemini-unknown");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
@@ -204,12 +208,13 @@ public sealed class NeonUpstreamContractTests(ITestOutputHelper output)
         var richCount = await PostOkAsync(http, modelPath + ":countTokens",
             new JsonObject { ["generateContentRequest"] = request.DeepClone() });
         var generation = await PostOkAsync(http, modelPath + ":generateContent", request);
-        var claudeCount = await PostOkAsync(http, "/cc/v1/messages/count_tokens", Parse("""
-            {"model":"gemini-4-neon","system":[{"type":"text","text":"Answer succinctly."}],
+        var claudeCount = await PostOkAsync(http, "/cc/v1/messages/count_tokens", Parse($$$"""
+            {"model":"{{{id}}}","system":[{"type":"text","text":"Answer succinctly."}],
               "messages":[{"role":"user","content":[{"type":"text","text":"Reply with OK as text without invoking any tools."}]}],
               "tools":[{"name":"inspect_file","description":"Inspect a local file.",
                 "input_schema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}]}
             """));
+        Assert.Equal(id, generation["modelVersion"]!.GetValue<string>());
         var simple = simpleCount["totalTokens"]!.GetValue<int>();
         var rich = richCount["totalTokens"]!.GetValue<int>();
         var actual = generation["usageMetadata"]!["promptTokenCount"]!.GetValue<int>();
@@ -233,6 +238,7 @@ public sealed class NeonUpstreamContractTests(ITestOutputHelper output)
         var cappedStream = StreamObjects(streamBody).Last();
         foreach (var candidate in new[] { cappedBuffered, cappedStream })
         {
+            Assert.Equal(id, candidate["modelVersion"]!.GetValue<string>());
             Assert.Contains(candidate["candidates"]![0]!["finishReason"]!.GetValue<string>(), new[] { "OTHER", "MAX_TOKENS" });
             Assert.Null(candidate["continuation_token"]);
         }

@@ -164,7 +164,7 @@ internal sealed class GeminiTerminalConfigurator(string clientId) : IClientConfi
             try {
                 $env:GOOGLE_GEMINI_BASE_URL = '{{connection.GeminiBaseUrl}}'
                 $env:GEMINI_API_KEY = 'copilot-bridge-local'
-                $env:GOOGLE_GENAI_API_VERSION = '{{GeminiNeon.NativeApiVersion}}'
+                $env:GOOGLE_GENAI_API_VERSION = '{{GeminiModels.NativeApiVersion}}'
                 & {{call}} @args
                 $clientExit = $LASTEXITCODE
             } finally {
@@ -177,7 +177,7 @@ internal sealed class GeminiTerminalConfigurator(string clientId) : IClientConfi
             {{header}}
             export GOOGLE_GEMINI_BASE_URL='{{connection.GeminiBaseUrl}}'
             export GEMINI_API_KEY='copilot-bridge-local'
-            export GOOGLE_GENAI_API_VERSION='{{GeminiNeon.NativeApiVersion}}'
+            export GOOGLE_GENAI_API_VERSION='{{GeminiModels.NativeApiVersion}}'
             exec {{call}} "$@"
             """;
         // Raw string literals retain the source checkout's line endings.
