@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text.Json;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Hosting.Logging;
 using CopilotBridge.Cli.Hosting.Options;
@@ -17,6 +18,14 @@ internal static class OpenAiPassthrough
 {
     private static readonly Dictionary<string, string> NoHeaders = new();
 
+    // Retain one copy of the upstream bytes. If a downstream write fails,
+    // only its successfully written prefix belongs to the client audit.
+    internal sealed class RelayCapture
+    {
+        public RawResponseCapture Upstream { get; } = new();
+        public int Written { get; set; }
+    }
+
     public static IEndpointRouteBuilder MapOpenAiPassthrough(this IEndpointRouteBuilder app)
     {
         foreach (var prefix in new[] { ProtocolPaths.OpenAi, ProtocolPaths.LegacyOpenAi })
@@ -27,7 +36,7 @@ internal static class OpenAiPassthrough
         return app;
     }
 
-    private static async Task HandleAsync(HttpContext context, CopilotClient client, RequestAudit audit,
+    internal static async Task HandleAsync(HttpContext context, CopilotClient client, RequestAudit audit,
         IOptions<UpstreamTimeoutOptions> timeout, ILogger<CopilotClient> log)
     {
         var ct = context.RequestAborted;
@@ -35,6 +44,10 @@ internal static class OpenAiPassthrough
         var path = embeddings ? "/embeddings" : "/chat/completions";
         var seq = audit.Enabled ? BridgeIoSeq.Next() : 0;
         var traceId = audit.Enabled ? BridgeIoSeq.BuildTraceId(seq, DateTime.UtcNow) : "";
+        var capture = audit.Enabled ? new RelayCapture() : null;
+        int? upstreamStatus = null;
+        string? error = null;
+        byte[]? localError = null;
         try
         {
             HttpResponseMessage upstream;
@@ -49,35 +62,99 @@ internal static class OpenAiPassthrough
                 upstream = embeddings
                     ? await client.PostEmbeddingsAsync(body.Memory, ct)
                     : await client.PostChatCompletionsAsync(body.Memory,
-                        vision: body.Memory.Span.IndexOf("\"image_url\""u8) >= 0, ct: ct);
+                        vision: HasImageContent(body.Memory, responses: false), ct: ct);
             }
 
             using (upstream)
             {
-                var bytes = await RelayAsync(context, upstream, timeout.Value.StreamIdleTimeoutSeconds, audit.NewCapture());
-                if (audit.Enabled)
-                {
-                    var status = (int)upstream.StatusCode;
-                    audit.RecordUpstreamResponse(seq, traceId, status, NoHeaders, bytes, bytes.Length);
-                    audit.RecordInboundResponse(seq, traceId, status, NoHeaders, bytes, bytes.Length);
-                }
+                upstreamStatus = (int)upstream.StatusCode;
+                await RelayAsync(context, upstream, timeout.Value.StreamIdleTimeoutSeconds, capture);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (BadHttpRequestException ex) { context.Response.StatusCode = ex.StatusCode; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            error = "cancelled by client";
+            throw;
+        }
+        catch (BadHttpRequestException ex)
+        {
+            error = ex.Message;
+            if (context.Response.HasStarted) { context.Abort(); return; }
+            context.Response.StatusCode = ex.StatusCode;
+        }
         catch (Exception ex)
         {
+            error = ex.Message;
             log.LogWarning(ex, "Upstream POST {Path} failed", path);
             if (context.Response.HasStarted) { context.Abort(); return; }
-            context.Response.Clear();
-            context.Response.StatusCode = ex is UpstreamTimeoutException ? 504 : 502;
-            context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync("""{"error":{"message":"Upstream request failed","type":"upstream_error"}}""", ct);
+            localError = await WriteTransportErrorAsync(context, ex);
+        }
+        finally
+        {
+            if (capture is not null)
+            {
+                var bytes = capture.Upstream.ToArray();
+                if (upstreamStatus is { } status)
+                    audit.RecordUpstreamResponse(seq, traceId, status, NoHeaders, bytes, bytes.Length, error);
+                var sent = localError ?? bytes;
+                audit.RecordInboundResponse(seq, traceId, context.Response.StatusCode, NoHeaders,
+                    sent, localError?.Length ?? capture.Written, error: error);
+            }
         }
     }
 
-    internal static async Task<byte[]> RelayAsync(HttpContext context, HttpResponseMessage upstream,
-        int idleSeconds, RawResponseCapture? capture)
+    internal static async Task<byte[]> WriteTransportErrorAsync(HttpContext context, Exception error)
+    {
+        context.Response.Clear();
+        context.Response.StatusCode = error is UpstreamTimeoutException ? 504 : 502;
+        context.Response.ContentType = "application/json";
+        var bytes = """{"error":{"message":"Upstream request failed","type":"upstream_error"}}"""u8.ToArray();
+        await context.Response.Body.WriteAsync(bytes, context.RequestAborted);
+        return bytes;
+    }
+
+    // Inspect only content blocks. JsonDocument decodes escaped names and
+    // discriminators without modifying the original bytes sent to Copilot.
+    internal static bool HasImageContent(ReadOnlyMemory<byte> body, bool responses)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty(responses ? "input" : "messages", out var items)
+                || items.ValueKind != JsonValueKind.Array)
+                return false;
+
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                if (HasImage(item, "content") || (responses && HasImage(item, "output")))
+                    return true;
+            }
+            return false;
+        }
+        catch (JsonException)
+        {
+            // Leave validation and the original error response to Copilot.
+            return false;
+        }
+
+        bool HasImage(JsonElement item, string field)
+        {
+            if (!item.TryGetProperty(field, out var parts) || parts.ValueKind != JsonValueKind.Array)
+                return false;
+            foreach (var part in parts.EnumerateArray())
+                if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out var type)
+                    && type.ValueKind == JsonValueKind.String
+                    && type.ValueEquals(responses ? "input_image" : "image_url"))
+                    return true;
+            return false;
+        }
+    }
+
+    internal static async Task RelayAsync(HttpContext context, HttpResponseMessage upstream,
+        int idleSeconds, RelayCapture? capture)
     {
         var ct = context.RequestAborted;
         var response = context.Response;
@@ -95,11 +172,11 @@ internal static class OpenAiPassthrough
                 var count = await source.ReadAsync(buffer.AsMemory(), idle?.Token ?? ct);
                 idle?.CancelAfter(Timeout.Infinite);
                 if (count == 0) break;
-                capture?.Write(buffer.AsSpan(0, count));
+                capture?.Upstream.Write(buffer.AsSpan(0, count));
                 await response.Body.WriteAsync(buffer.AsMemory(0, count), ct);
+                if (capture is not null) capture.Written += count;
                 await response.Body.FlushAsync(ct);
             }
-            return capture?.ToArray() ?? [];
         }
         catch (OperationCanceledException) when (idle?.IsCancellationRequested == true && !ct.IsCancellationRequested)
         {

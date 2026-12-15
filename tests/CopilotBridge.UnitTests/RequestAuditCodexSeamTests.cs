@@ -35,11 +35,13 @@ public class RequestAuditCodexSeamTests
 {
     private sealed class StubClient(HttpResponseMessage resp) : ICopilotClient
     {
+        public bool Vision { get; private set; }
         public byte[]? LastResponsesBody { get; private set; }
 
         public ValueTask<HttpResponseMessage> PostResponsesAsync(
             ReadOnlyMemory<byte> body, bool vision = false, CancellationToken ct = default)
         {
+            Vision = vision;
             LastResponsesBody = body.ToArray();
             return new(resp);
         }
@@ -128,7 +130,7 @@ public class RequestAuditCodexSeamTests
     private const string CodexRequest =
         """{"model":"gpt-5.3-codex","instructions":"sys","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"codex-probe"}]}],"reasoning":{"effort":"high"}}""";
 
-    private sealed record Result(List<BridgeIoPayload> Audits, byte[]? PostedBody);
+    private sealed record Result(List<BridgeIoPayload> Audits, byte[]? PostedBody, bool Vision);
 
     private static async Task<Result> RunCodex(
         string requestJson,
@@ -177,7 +179,18 @@ public class RequestAuditCodexSeamTests
         var audits = recorder.Events
             .Select(e => e.Properties.TryGetValue("Payload", out var p) ? p as BridgeIoPayload : null)
             .Where(p => p is not null).Select(p => p!).ToList();
-        return new Result(audits, client.LastResponsesBody);
+        return new Result(audits, client.LastResponsesBody, client.Vision);
+    }
+
+    [Theory]
+    [InlineData("""{"model":"grok-4.7","input":[{"content":[{"type":"input\u005fimage","image_url":"data:image/png;base64,AA=="}]}]}""", true)]
+    [InlineData("""{"model":"grok-4.7","input":[{"type":"function_call_output","output":[{"type":"input\u005fimage","file_id":"img"}]}]}""", true)]
+    [InlineData("""{"model":"grok-4.7","input":"input_image"}""", false)]
+    public async Task Grok_detects_image_blocks_without_rewriting_the_request(string request, bool vision)
+    {
+        var result = await RunCodex(request, tracingEnabled: false);
+        Assert.Equal(Encoding.UTF8.GetBytes(request), result.PostedBody);
+        Assert.Equal(vision, result.Vision);
     }
 
     [Theory]

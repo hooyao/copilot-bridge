@@ -97,7 +97,7 @@ internal static class CodexResponsesEndpoint
         // Pipeline response snapshot; the finally reads the raw upstream-resp bytes
         // off it (finalizing the streaming capture). Null if the pipeline threw.
         BridgeResponse? pipelineResponse = null;
-        byte[]? passthroughResponse = null;
+        OpenAiPassthrough.RelayCapture? passthroughCapture = null;
 
         var summary = new RequestSummary { Kind = "responses" };
 
@@ -146,14 +146,14 @@ internal static class CodexResponsesEndpoint
                 upstreamBodyLen = passthroughBody.Length;
                 if (audit.Enabled) upstreamHeaders = new();
                 using var raw = await client.PostResponsesAsync(passthroughBody,
-                    vision: passthroughBody.AsSpan().IndexOf("\"input_image\""u8) >= 0, ct: ct);
+                    vision: OpenAiPassthrough.HasImageContent(passthroughBody, responses: true), ct: ct);
                 responseStatus = upstreamStatus = (int)raw.StatusCode;
                 summary.Streaming = raw.Content.Headers.ContentType?.MediaType == "text/event-stream";
+                if (audit.Enabled) passthroughCapture = new();
                 try
                 {
-                    responseBody = passthroughResponse = await OpenAiPassthrough.RelayAsync(httpCtx, raw,
-                        timeout.Value.StreamIdleTimeoutSeconds, audit.NewCapture());
-                    responseBodyLen = responseBody.Length;
+                    await OpenAiPassthrough.RelayAsync(httpCtx, raw,
+                        timeout.Value.StreamIdleTimeoutSeconds, passthroughCapture);
                 }
                 catch when (httpCtx.Response.HasStarted)
                 {
@@ -161,6 +161,15 @@ internal static class CodexResponsesEndpoint
                     // Abort the transfer so clients cannot mistake it for clean EOF.
                     httpCtx.Abort();
                     throw;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    endpointError = summary.Error = ex.Message;
+                    if (ex is UpstreamTimeoutException timeoutError)
+                        summary.UpstreamTimeout = UpstreamTimeoutException.PhaseLabel(timeoutError.Phase);
+                    responseBody = await OpenAiPassthrough.WriteTransportErrorAsync(httpCtx, ex);
+                    responseBodyLen = responseBody.Length;
+                    responseStatus = httpCtx.Response.StatusCode;
                 }
                 return;
             }
@@ -478,7 +487,12 @@ internal static class CodexResponsesEndpoint
                 // relay loop). See BridgeResponse.RawUpstreamRespBytesOrNull —
                 // reading it SEALS the streaming capture, so run once here after the
                 // relay loop drained. Gated on audit.Enabled: audit-only work.
-                var upstreamRespBody = pipelineResponse?.RawUpstreamRespBytesOrNull() ?? passthroughResponse ?? [];
+                var upstreamRespBody = pipelineResponse?.RawUpstreamRespBytesOrNull() ?? passthroughCapture?.Upstream.ToArray() ?? [];
+                if (passthroughCapture is not null && responseBodyLen == 0)
+                {
+                    responseBody = upstreamRespBody;
+                    responseBodyLen = passthroughCapture.Written;
+                }
                 audit.RecordUpstreamResponse(seq, traceId, upstreamStatus,
                     upstreamResponseHeaders ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     upstreamRespBody, upstreamRespBody.Length, error: endpointError);

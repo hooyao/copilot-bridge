@@ -253,7 +253,7 @@ public class ResponsesStreamFaultEndpointContractTests
     /// commentary followed by a failed read) without sleeping for the configured
     /// production idle budget.
     /// </summary>
-    private sealed class FaultAfterPrefixStream(byte[] prefix, Exception fault) : Stream
+    internal sealed class FaultAfterPrefixStream(byte[] prefix, Exception fault) : Stream
     {
         private int _position;
 
@@ -432,6 +432,14 @@ public class ResponsesStreamFaultEndpointContractTests
         var lifetime = new AbortTracker();
         var result = await RunCodexAsync(new FaultAfterPrefixStream(prefix, failure), grokLifetime: lifetime);
         Assert.Equal(started, lifetime.Aborted);
+        foreach (var kind in new[] { "upstream-resp", "inbound-resp" })
+        {
+            var audit = Assert.Single(result.Audits, item => item.Kind == kind);
+            Assert.Equal(kind == "upstream-resp" || started ? 200 : timeout ? 504 : 502, audit.Status);
+            var expected = kind == "upstream-resp" ? prefix : Encoding.UTF8.GetBytes(result.Body);
+            Assert.Equal(expected, audit.Body[..audit.BodyLength]);
+            Assert.Equal(failure.Message, audit.Error);
+        }
         if (started)
             Assert.Equal(Encoding.UTF8.GetString(prefix), result.Body);
         else
@@ -614,7 +622,7 @@ public class ResponsesStreamFaultEndpointContractTests
         };
     }
 
-    private static DefaultHttpContext BuildHttpContext(
+    internal static DefaultHttpContext BuildHttpContext(
         string path, string requestJson, out MemoryStream responseBytes)
     {
         var http = new DefaultHttpContext();
