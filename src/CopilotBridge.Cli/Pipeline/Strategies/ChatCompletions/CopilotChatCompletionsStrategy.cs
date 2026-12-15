@@ -21,7 +21,7 @@ internal sealed class CopilotChatCompletionsStrategy(
     public string Name => "CopilotChatCompletions";
 
     public bool Matches(RouteTarget target) =>
-        target is { Vendor: BackendVendor.CopilotOpenAi, ModelId: GeminiNeon.ModelId };
+        GeminiModels.IsChatTarget(target);
 
     public async Task ForwardAsync()
     {
@@ -188,11 +188,11 @@ internal sealed class CopilotChatCompletionsStrategy(
         {
             using var json = JsonDocument.Parse(body);
             return ChatToolCatalog.ReadString(ChatToolCatalog.Get(json.RootElement, "error"), "message")
-                ?? "Copilot rejected the Neon request.";
+                ?? "Copilot rejected the Gemini request.";
         }
         catch (JsonException)
         {
-            return "Copilot rejected the Neon request.";
+            return "Copilot rejected the Gemini request.";
         }
     }
 }

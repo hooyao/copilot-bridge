@@ -18,6 +18,7 @@ using CopilotBridge.Cli.Pipeline.Strategies;
 using CopilotBridge.Cli.Pipeline.Strategies.Codex;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -252,7 +253,7 @@ public class ResponsesStreamFaultEndpointContractTests
     /// commentary followed by a failed read) without sleeping for the configured
     /// production idle budget.
     /// </summary>
-    private sealed class FaultAfterPrefixStream(byte[] prefix, Exception fault) : Stream
+    internal sealed class FaultAfterPrefixStream(byte[] prefix, Exception fault) : Stream
     {
         private int _position;
 
@@ -410,16 +411,58 @@ public class ResponsesStreamFaultEndpointContractTests
         return OutcomeFrom(http, responseBytes, recorder.Events, context.Response.NativeResponsesEvents?.Count ?? 0);
     }
 
-    private static async Task<Outcome> RunCodexAsync(Stream upstream, bool tracing = true)
+    private sealed class AbortTracker : IHttpRequestLifetimeFeature
+    {
+        public CancellationToken RequestAborted { get; set; }
+        public bool Aborted { get; private set; }
+        public void Abort() => Aborted = true;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Grok_transport_failure_aborts_only_after_bytes_were_sent(bool started, bool timeout)
+    {
+        var prefix = started ? PartialTextPrefix() : Array.Empty<byte>();
+        Exception failure = timeout
+            ? new UpstreamTimeoutException(UpstreamTimeoutPhase.StreamIdle, TimeSpan.FromSeconds(2))
+            : new IOException("connection reset");
+        var lifetime = new AbortTracker();
+        var result = await RunCodexAsync(new FaultAfterPrefixStream(prefix, failure), grokLifetime: lifetime);
+        Assert.Equal(started, lifetime.Aborted);
+        foreach (var kind in new[] { "upstream-resp", "inbound-resp" })
+        {
+            var audit = Assert.Single(result.Audits, item => item.Kind == kind);
+            Assert.Equal(kind == "upstream-resp" || started ? 200 : timeout ? 504 : 502, audit.Status);
+            var expected = kind == "upstream-resp" ? prefix : Encoding.UTF8.GetBytes(result.Body);
+            Assert.Equal(expected, audit.Body[..audit.BodyLength]);
+            Assert.Equal(failure.Message, audit.Error);
+        }
+        if (started)
+            Assert.Equal(Encoding.UTF8.GetString(prefix), result.Body);
+        else
+            Assert.Equal(timeout ? 504 : 502, result.Status);
+    }
+
+    private static async Task<Outcome> RunCodexAsync(Stream upstream, bool tracing = true,
+        AbortTracker? grokLifetime = null)
     {
         var recorder = new RecordingLoggerProvider();
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(recorder));
         var audit = TestAudit.Create(tracing, loggerFactory.CreateLogger<MessagesRequest>());
         var context = new BridgeContext<MessagesRequest>();
-        var strategy = BuildStrategy(
-            new StubClient(StreamingResponse(upstream)), context, audit, loggerFactory);
-
-        var http = BuildHttpContext("/codex/responses", CodexRequest, out var responseBytes);
+        var client = new StubClient(StreamingResponse(upstream));
+        var strategy = BuildStrategy(client, context, audit, loggerFactory);
+        using var services = new ServiceCollection()
+            .AddSingleton<ICopilotClient>(client)
+            .AddSingleton(Options.Create(new UpstreamTimeoutOptions()))
+            .BuildServiceProvider();
+        var request = grokLifetime is null ? CodexRequest : """{"model":"grok-4.7","input":"Hi","stream":true}""";
+        var http = BuildHttpContext("/codex/responses", request, out var responseBytes);
+        http.RequestServices = services;
+        if (grokLifetime is not null) http.Features.Set<IHttpRequestLifetimeFeature>(grokLifetime);
         await CodexResponsesEndpoint.HandleAsync(
             http,
             context,
@@ -431,7 +474,7 @@ public class ResponsesStreamFaultEndpointContractTests
             audit,
             loggerFactory.CreateLogger<CodexResponsesEndpointTag>());
 
-        return OutcomeFrom(http, responseBytes, recorder.Events, context.Response.NativeResponsesEvents?.Count ?? 0);
+        return OutcomeFrom(http, responseBytes, recorder.Events, context.Response?.NativeResponsesEvents?.Count ?? 0);
     }
 
     private static async Task<Outcome> RunCodexAsync(
@@ -579,7 +622,7 @@ public class ResponsesStreamFaultEndpointContractTests
         };
     }
 
-    private static DefaultHttpContext BuildHttpContext(
+    internal static DefaultHttpContext BuildHttpContext(
         string path, string requestJson, out MemoryStream responseBytes)
     {
         var http = new DefaultHttpContext();

@@ -125,6 +125,14 @@
   Grok 4.6/4.7 advertise 500,000 / 372,000 / 128,000; recorded backend facts
   do not imply a Codex picker resource or a bridge inference route.
 
+**2026-12-15 discovery** reported 1,000,000 total, 936,000 prompt and 64,000
+output tokens for Gemini 4 Carbon. Interactions accepted 64,000 and rejected
+64,001 on a minimal body and the captured Antigravity turn. The adapter caps
+only larger Carbon Interactions requests. Hydrogen and Neon report 1,048,576
+total, 983,040 prompt and 65,536 output tokens. Native Gemini discovery uses
+the prompt and output limits for the selected model. Pi gets the context
+window and output limit for each discovered ID.
+
 ## 1. Where the context window comes from — the client, not the server
 
 Claude Code computes the window in `getContextWindowForModel(model, betas)`

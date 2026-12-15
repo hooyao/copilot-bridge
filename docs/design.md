@@ -202,3 +202,28 @@ choice uses wire effort `disabled`. The catalog keeps the pinned instructions
 and context configuration and excludes unavailable speed tiers.
 
 See the [local verification report](model-sync-2026-12-14-verification.md).
+
+## 2026-12-15 Account model coverage
+
+The desktop bridge and GitHub CLI integrations each discovered 42 IDs, including
+34 chat IDs. The desktop integration offered `gpt-5.6-luna-utility` and the
+CLI integration offered `gpt-4-0125-preview` in its place. Each rejected the
+other ID. Pi intersects discovery with the verified routes for the active login.
+Some legacy IDs are aliases. Copilot returned a GPT-4o mini ID for GPT-3.5.
+
+Carbon and Hydrogen passed Chat Completions, Interactions and count probes.
+Both passed multi-tool runs via Gemini CLI, Antigravity, Pi, Claude Code and
+Codex app-server. Carbon rejected xhigh. Its 64,000 Interactions output cap
+was confirmed by varying only max_output_tokens in a captured client request.
+The Codex app-server runs used the harness's local tool metadata template.
+Neither ID adds a Codex picker resource.
+
+The raw OpenAI routes support legacy GPT Chat Completions, three embedding
+IDs and Grok 4.7 Responses. The Grok path preserves unknown items, exact tool
+fields and errors. Pi completed read, write, edit and readback on Grok.
+The desktop integration returned a valid short reply on each of its 34 chat
+IDs. Pi on GPT-4.1 executed all four file tools but repeatedly calculated the
+wrong product. This verifies tool transport only for that model.
+The existing image routes cover Flare. Decision IDs returned 400 for a text
+probe and gpt-41-copilot rejected Chat Completions. The tested completion
+paths returned 404. None of those four IDs is advertised as a chat model.

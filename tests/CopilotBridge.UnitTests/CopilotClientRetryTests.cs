@@ -1,4 +1,8 @@
 using System.Net;
+using System.Text;
+using CopilotBridge.Cli.Endpoints.Codex;
+using CopilotBridge.Cli.Hosting.Logging;
+using CopilotBridge.Cli.Models.Anthropic.Request;
 using CopilotBridge.Cli.Auth;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Hosting.Options;
@@ -532,6 +536,43 @@ public class CopilotClientRetryTests
         HttpStatusCode.Forbidden => CopilotLeaseRejectionReason.Forbidden,
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
+
+    [Theory]
+    [InlineData("/openai/chat/completions", """{"messages":[{"content":[{"type":"image\u005furl","image\u005furl":{"url":"image"}}]}]}""", true)]
+    [InlineData("/codex/chat/completions", """{"messages":[{"content":"image_url"}]}""", false)]
+    [InlineData("/openai/embeddings", """{"input":["image_url"]}""", false)]
+    public async Task Passthrough_detects_image_blocks_and_audits_interrupted_transfers(
+        string path, string request, bool vision)
+    {
+        var prefix = "partial data"u8.ToArray();
+        var handler = new CapturingScriptedHandler([
+            _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new ResponsesStreamFaultEndpointContractTests.FaultAfterPrefixStream(
+                    prefix, new IOException("disconnected"))),
+            },
+        ]);
+        var recorder = new RecordingLoggerProvider();
+        using var logger = LoggerFactory.Create(builder => builder.AddProvider(recorder));
+        var audit = TestAudit.Create(true, logger.CreateLogger<MessagesRequest>());
+        var http = ResponsesStreamFaultEndpointContractTests.BuildHttpContext(path, request, out var response);
+
+        await OpenAiPassthrough.HandleAsync(http, BuildClient(handler, 0), audit,
+            Options.Create(new UpstreamTimeoutOptions()), NullLogger<CopilotClient>.Instance);
+
+        var posted = Assert.Single(handler.Requests);
+        Assert.Equal(Encoding.UTF8.GetBytes(request), posted.Body);
+        Assert.Equal(vision, posted.Headers.ContainsKey("Copilot-Vision-Request"));
+        Assert.Equal(prefix, response.ToArray());
+        var records = recorder.Events.Select(e => e.Properties.GetValueOrDefault("Payload")).OfType<BridgeIoPayload>();
+        foreach (var kind in new[] { "upstream-resp", "inbound-resp" })
+        {
+            var entry = Assert.Single(records, item => item.Kind == kind);
+            Assert.Equal(200, entry.Status);
+            Assert.Equal(prefix, entry.Body[..entry.BodyLength]);
+            Assert.Contains("disconnected", entry.Error);
+        }
+    }
 
     private static CopilotClient BuildClient(
         HttpMessageHandler handler,

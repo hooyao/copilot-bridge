@@ -18,6 +18,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using CopilotBridge.Cli.Hosting.Options;
 
 namespace CopilotBridge.Cli.Endpoints.Codex;
 
@@ -94,12 +97,14 @@ internal static class CodexResponsesEndpoint
         // Pipeline response snapshot; the finally reads the raw upstream-resp bytes
         // off it (finalizing the streaming capture). Null if the pipeline threw.
         BridgeResponse? pipelineResponse = null;
+        OpenAiPassthrough.RelayCapture? passthroughCapture = null;
 
         var summary = new RequestSummary { Kind = "responses" };
 
         try
         {
-            ResponsesRequest? clientBody;
+            ResponsesRequest? clientBody = null;
+            byte[]? passthroughBody = null;
             // Narrow read scope: the pooled body is read, audited, and deserialized
             // here, then disposed at the block's close — so the (large-pool) buffer is
             // returned to the manager in the parse window, not pinned across the
@@ -114,7 +119,10 @@ internal static class CodexResponsesEndpoint
                     httpCtx.Request.Path.Value ?? "", inboundHeaders, inbound.Memory);
                 try
                 {
-                    clientBody = JsonSerializer.Deserialize(inbound.Memory.Span, JsonContext.Default.ResponsesRequest);
+                    if (OpenAiPassthroughModels.IsGrokRequest(inbound.Memory.Span))
+                        passthroughBody = inbound.Memory.ToArray();
+                    else
+                        clientBody = JsonSerializer.Deserialize(inbound.Memory.Span, JsonContext.Default.ResponsesRequest);
                 }
                 catch (JsonException ex)
                 {
@@ -124,6 +132,46 @@ internal static class CodexResponsesEndpoint
                     await httpCtx.Response.WriteAsync($"invalid request body: {ex.Message}", ct);
                     return;
                 }
+            }
+            // Grok has a transport-only contract. Preserve unknown items and
+            // rejected tool fields ahead of all Codex translation and coercion.
+            if (passthroughBody is not null)
+            {
+                var client = httpCtx.RequestServices.GetRequiredService<ICopilotClient>();
+                var timeout = httpCtx.RequestServices.GetRequiredService<IOptions<UpstreamTimeoutOptions>>();
+                summary.RequestedModel = summary.ResolvedModel = OpenAiPassthroughModels.Grok;
+                summary.TargetEndpoint = upstreamUrl = ProtocolPaths.Responses;
+                summary.TargetVendor = nameof(BackendVendor.CopilotResponses);
+                upstreamBody = passthroughBody;
+                upstreamBodyLen = passthroughBody.Length;
+                if (audit.Enabled) upstreamHeaders = new();
+                using var raw = await client.PostResponsesAsync(passthroughBody,
+                    vision: OpenAiPassthrough.HasImageContent(passthroughBody, responses: true), ct: ct);
+                responseStatus = upstreamStatus = (int)raw.StatusCode;
+                summary.Streaming = raw.Content.Headers.ContentType?.MediaType == "text/event-stream";
+                if (audit.Enabled) passthroughCapture = new();
+                try
+                {
+                    await OpenAiPassthrough.RelayAsync(httpCtx, raw,
+                        timeout.Value.StreamIdleTimeoutSeconds, passthroughCapture);
+                }
+                catch when (httpCtx.Response.HasStarted)
+                {
+                    // An interrupted raw stream has no translated failure event.
+                    // Abort the transfer so clients cannot mistake it for clean EOF.
+                    httpCtx.Abort();
+                    throw;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    endpointError = summary.Error = ex.Message;
+                    if (ex is UpstreamTimeoutException timeoutError)
+                        summary.UpstreamTimeout = UpstreamTimeoutException.PhaseLabel(timeoutError.Phase);
+                    responseBody = await OpenAiPassthrough.WriteTransportErrorAsync(httpCtx, ex);
+                    responseBodyLen = responseBody.Length;
+                    responseStatus = httpCtx.Response.StatusCode;
+                }
+                return;
             }
             if (clientBody is null)
             {
@@ -439,7 +487,12 @@ internal static class CodexResponsesEndpoint
                 // relay loop). See BridgeResponse.RawUpstreamRespBytesOrNull —
                 // reading it SEALS the streaming capture, so run once here after the
                 // relay loop drained. Gated on audit.Enabled: audit-only work.
-                var upstreamRespBody = pipelineResponse?.RawUpstreamRespBytesOrNull() ?? Array.Empty<byte>();
+                var upstreamRespBody = pipelineResponse?.RawUpstreamRespBytesOrNull() ?? passthroughCapture?.Upstream.ToArray() ?? [];
+                if (passthroughCapture is not null && responseBodyLen == 0)
+                {
+                    responseBody = upstreamRespBody;
+                    responseBodyLen = passthroughCapture.Written;
+                }
                 audit.RecordUpstreamResponse(seq, traceId, upstreamStatus,
                     upstreamResponseHeaders ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     upstreamRespBody, upstreamRespBody.Length, error: endpointError);

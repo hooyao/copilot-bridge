@@ -11,7 +11,7 @@ namespace CopilotBridge.Playground.Headless;
 [Trait("Kind", "ClientBehavior")]
 public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
 {
-    private const string Model = GeminiNeon.ModelId;
+    private const string Model = GeminiModels.Neon;
     private const string ReadWritePrompt = """
         Read numbers.txt using your file tools. Write the sum as the first line of
         answer.txt and the product as the second. Then use a separate tool call to
@@ -21,13 +21,15 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
     [Theory]
     [InlineData(Model, "claude-neon-multiple-tools", "/cc")]
     [InlineData(Model, "claude-canonical-neon-multiple-tools", "/claude")]
+    [InlineData("gemini-4-carbon", "claude-carbon-multiple-tools", "/claude")]
+    [InlineData("gemini-4-hydrogen", "claude-hydrogen-multiple-tools", "/claude")]
     [InlineData("claude-opus-5-5", "claude-native-shared-pipeline", "/claude")]
     public async Task Claude_Code_Neon_and_native_baseline_produce_client_evidence(
         string model, string caseId, string route)
     {
-        var pluginSource = model == Model ? null :
+        var pluginSource = GeminiModels.IsKnown(model) ? null :
             Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PLUGIN_CREDENTIAL_SOURCE_DIRECTORY");
-        var directSource = model == Model ? null :
+        var directSource = GeminiModels.IsKnown(model) ? null :
             Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_DIRECT_CREDENTIAL_SOURCE_DIRECTORY");
         var mode = pluginSource is null
             ? CredentialStagingMode.PurposeBuiltDirectVersionTwo : CredentialStagingMode.CopilotPluginVersionThree;
@@ -72,6 +74,8 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(Model, "codex-app-server-neon-namespaced-tools")]
+    [InlineData("gemini-4-carbon", "codex-carbon-namespaced-tools")]
+    [InlineData("gemini-4-hydrogen", "codex-hydrogen-namespaced-tools")]
     [InlineData("gpt-6.2-sol", "codex-native-shared-pipeline")]
     public async Task Codex_app_server_Neon_and_native_baseline_produce_dispatch_evidence(string model, string caseId)
     {
@@ -87,7 +91,7 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
         using var settings = ClientBehaviorSupport.NewWorkDir("codex-app-neon-home");
         await File.WriteAllTextAsync(Path.Combine(work.Path, "numbers.txt"), "17\n23\n41\n");
         await using var bridge = await StartBridgeAsync(credentials.Path);
-        var priorReasoning = model == Model ? JsonNode.Parse("""
+        var priorReasoning = GeminiModels.IsKnown(model) ? JsonNode.Parse("""
             [
               {"type":"reasoning","id":"rs_neon_summary","summary":[{"type":"summary_text","text":"Foreign model reasoning"}]},
               {"type":"reasoning","id":"rs_neon_id_only","summary":[]}
@@ -96,7 +100,7 @@ public sealed class NeonTranslatedClientBehaviorTests(ITestOutputHelper output)
         var result = await CodexAppServerProcess.RunAsync(new CodexAppServerInvocation(
             bridge.BaseUrl, prompt, model, settings.Path, work.Path, CodexVersion(),
             Timeout: TimeSpan.FromMinutes(7), ModelReasoningEffort: "low",
-            ModelCatalogTemplateSlug: model == Model ? "gpt-6.2-sol" : null, EnableMultiAgent: true,
+            ModelCatalogTemplateSlug: GeminiModels.IsKnown(model) ? "gpt-6.2-sol" : null, EnableMultiAgent: true,
             InjectedItems: priorReasoning));
 
         CopyResult(work.Path, bridge.TraceDir);

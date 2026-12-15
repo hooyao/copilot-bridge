@@ -297,8 +297,9 @@ Copilot rejects Ultra. Both GPT-6.2 models currently share GPT-6.3 Astra's
 window and compaction threshold. Utility and MAI-Code 2 work by explicit id
 without a picker entry. Real Codex multi-tool tasks verified all four.
 Exact live `model_not_supported` responses retire `gpt-5.4`, `gpt-5.4-mini`,
-`gpt-5.5`, `gpt-5.6-terra`, and `gpt-5-mini`. Grok 4.6/4.7 backend facts are
-recorded separately; this does not add a Grok route or native Codex compatibility.
+`gpt-5.5`, `gpt-5.6-terra`, and `gpt-5-mini`. Grok 4.7 now has a direct
+Responses route. The bridge forwards tool fields and upstream errors unchanged.
+This route has no native Codex tool compatibility or picker guarantee.
 Claude models were excluded from this reconciliation.
 
 The 2026-12-14 reconciliation adds exact `gpt-6.3-astra` as the 17th
@@ -357,9 +358,10 @@ copilot-bridge config gemini-cli
 copilot-bridge config antigravity
 ```
 
-Run the launcher command printed by the configuration command and append
-`--model gemini-4-neon`. For example, on Windows with the default Gemini CLI
-config directory:
+Run the printed launcher with `--model gemini-4-carbon`,
+`--model gemini-4-hydrogen` or `--model gemini-4-neon`. List the models
+available to your login at `GET /gemini/v1beta/models`. On Windows with the
+default Gemini CLI configuration, run the following command.
 
 ```powershell
 pwsh -File "$env:USERPROFILE/.gemini/copilot-bridge.ps1" --model gemini-4-neon
@@ -374,15 +376,17 @@ launcher selects the Gemini provider via the CLI's session settings. Use
 (`agy`). [Antigravity model configuration](https://antigravity.google/docs/models/)
 
 For Claude Code and Codex, use their standard bridge configurations and
-select Neon by its exact ID.
+select a Gemini model by its exact ID.
 
 ```powershell
-claude --model gemini-4-neon
-codex --model gemini-4-neon -c 'model_reasoning_effort="low"'
+claude --model gemini-4-carbon
+codex --model gemini-4-hydrogen -c 'model_reasoning_effort="low"'
 ```
 
-The verified Neon paths support text and local tools. The tested Codex catalog
-has no official Neon picker entry, so use the explicit model parameter.
+The Gemini paths support text and local tools. Use the explicit model parameter
+in Codex. Carbon accepts low, medium and high reasoning. Hydrogen and Neon
+also accept xhigh via Chat Completions. The native Gemini gateway caps Carbon
+output at 64,000 tokens, including Antigravity's default request for 65,536.
 [Neon protocol and client verification](docs/gemini-neon-verification.md)
 
 ## Point Pi at the bridge
@@ -399,8 +403,16 @@ pi --model copilot-bridge/gemini-4-neon --thinking low
 or the directory specified by `PI_CODING_AGENT_DIR`. The picker lists models
 available in your Copilot catalog that have a supported bridge protocol, with
 their names, context and output limits, input types, and reasoning levels.
-Neon uses `/gemini/v1beta`, Responses models use `/openai`, and supported
-Anthropic models use `/claude`.
+Gemini uses `/gemini/v1beta`. Responses and Chat Completions models use
+`/openai`. Supported Anthropic models use `/claude`.
+
+The December 15 account check found 34 chat IDs per login, including older
+GPT IDs and aliases. Use `POST /openai/chat/completions` for these older
+models and `POST /openai/responses` for `grok-4.7`. The raw endpoints preserve
+the selected ID. Copilot can resolve an alias to a different underlying model.
+Embedding clients can use `POST /openai/embeddings` with
+`text-embedding-3-small`, `text-embedding-3-small-inference` or
+`text-embedding-ada-002`. Embedding and image models stay out of Pi's chat list.
 
 Start the bridge before sending a prompt. Use `--port` to match its listener,
 `--dry-run` to preview the model list, or `config status` to check the configured
@@ -753,7 +765,7 @@ Enterprise administrators must explicitly enable the new-model policy during rol
 | ✅ M1 | Claude Code → Copilot Anthropic; identity adapters; full preprocessing pipeline |
 | ✅ M2 | Cross-platform publish (win-x64, win-arm64, linux-x64, osx-arm64) |
 | ✅ M3 | Codex (Responses shape) → `/codex/responses`; T1–T4 translators through the shared IR; command-auth `/codex/models` discovery with safe large-context limits; live `codex.exe` end-to-end |
-| ✅ M4 | Gemini 4 Neon on native Gemini Developer API, Anthropic Messages, Codex Responses, and Pi Chat Completions client routes |
+| ✅ M4 | Gemini 4 Carbon, Hydrogen and Neon on native Gemini Developer API, Anthropic Messages and Codex Responses. Pi uses native Gemini |
 
 ## References
 

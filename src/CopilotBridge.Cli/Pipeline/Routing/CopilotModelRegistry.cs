@@ -80,7 +80,7 @@ internal sealed class CopilotModelRegistry : IModelRegistry
         }
 
         // GPT / o-series / Gemini all served by Copilot via the OpenAI Chat shape.
-        // Only the exact verified Neon model has an active Chat Completions
+        // Only exact verified Gemini models have an active Chat Completions
         // strategy. The planner rejects unprofiled models from other families.
         if (normalized.StartsWith("gpt-",  StringComparison.OrdinalIgnoreCase)
          || normalized.StartsWith("o3-",   StringComparison.OrdinalIgnoreCase)

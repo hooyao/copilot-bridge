@@ -87,6 +87,7 @@ internal static class ServeCommand
         app.MapModels();
         app.MapCodexModels();
         app.MapCodexResponses();
+        app.MapOpenAiPassthrough();
         app.MapImages();
         app.MapGeminiModels();
 

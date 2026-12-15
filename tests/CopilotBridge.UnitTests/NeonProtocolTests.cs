@@ -54,7 +54,7 @@ public sealed class NeonProtocolTests
             {"contents":[],"tools":[{"functionDeclarations":[{"name":"read","parametersJsonSchema":{"type":"object"}}]}]}
             """);
         request["tools"]![0]!["functionDeclarations"]![0]![option] = JsonNode.Parse(value);
-        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true));
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public sealed class NeonProtocolTests
     public void Native_Gemini_Reports_Safety_Termination_In_Both_Response_Shapes()
     {
         var terminal = Object("""{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"steps":[]}""");
-        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal);
-        var streamed = new GeminiInteractionResponse().Accept(new JsonObject
+        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal, GeminiModels.Neon);
+        var streamed = new GeminiInteractionResponse(GeminiModels.Neon).Accept(new JsonObject
         {
             ["event_type"] = "interaction.completed",
             ["interaction"] = terminal.DeepClone(),
@@ -161,11 +161,11 @@ public sealed class NeonProtocolTests
     public void Native_Gemini_Reports_Incomplete_Without_A_Provider_Reason_Or_Completed_Step()
     {
         var terminal = Object("""{"status":"incomplete","usage":{"total_tokens":2},"continuation_token":"hidden"}""");
-        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal);
+        var buffered = GeminiInteractionResponse.TranslateBuffered(terminal, GeminiModels.Neon);
         Assert.Equal("OTHER", buffered["candidates"]![0]!["finishReason"]!.GetValue<string>());
         Assert.Empty(buffered["candidates"]![0]!["content"]!["parts"]!.AsArray());
 
-        var relay = new GeminiInteractionResponse();
+        var relay = new GeminiInteractionResponse(GeminiModels.Neon);
         Assert.Null(relay.Accept(Object("""
             {"event_type":"step.start","index":0,"step":{"type":"function_call","id":"pending","name":"read","arguments":{}}}
             """)));
@@ -191,7 +191,7 @@ public sealed class NeonProtocolTests
                 "default":{"type":"KEEP_DEFAULT"},"example":{"type":"KEEP_EXAMPLE"},
                 "enum":[{"type":"KEEP_ENUM"}],"const":{"type":"KEEP_CONST"}}}]}]}
             """);
-        var schema = GeminiInteractionRequest.Build(request, stream: true)["tools"]![0]!["parameters"]!;
+        var schema = GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true)["tools"]![0]!["parameters"]!;
         Assert.Equal("object", schema["type"]!.GetValue<string>());
         Assert.Equal("array", schema["properties"]!["payload"]!["type"]!.GetValue<string>());
         Assert.Equal("string", schema["properties"]!["payload"]!["items"]!["properties"]!["type"]!["type"]!.GetValue<string>());
@@ -251,10 +251,10 @@ public sealed class NeonProtocolTests
     {
         var request = Object("""{"contents":[],"generationConfig":{"thinkingConfig":{}}}""");
         request["generationConfig"]!["thinkingConfig"]!["includeThoughts"] = includeThoughts;
-        var translated = GeminiInteractionRequest.Build(request, stream: true);
+        var translated = GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true);
         Assert.Equal(upstreamMode, translated["generation_config"]!["thinking_summaries"]!.GetValue<string>());
 
-        var relay = new GeminiInteractionResponse(includeThoughts);
+        var relay = new GeminiInteractionResponse(GeminiModels.Neon, includeThoughts);
         relay.Accept(Object("""{"event_type":"step.start","index":0,"step":{"type":"thought"}}"""));
         var streamed = relay.Accept(Object("""
             {"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Reviewing the inputs."}}}
@@ -275,7 +275,7 @@ public sealed class NeonProtocolTests
             {"status":"completed","steps":[
                 {"type":"thought","signature":"local-state","summary":[{"type":"text","text":"Reviewing the inputs."}]},
                 {"type":"model_output","content":[{"type":"text","text":"Done."}]}]}
-            """), includeThoughts);
+            """), GeminiModels.Neon, includeThoughts);
         var parts = buffered["candidates"]![0]!["content"]!["parts"]!.AsArray();
         Assert.Equal(includeThoughts ? 2 : 1, parts.Count);
         if (includeThoughts) Assert.True(parts[0]!["thought"]!.GetValue<bool>());
@@ -297,7 +297,7 @@ public sealed class NeonProtocolTests
     {
         var request = Object("""{"contents":[{"role":"user","parts":[{"text":"Reply OK."}]}]}""");
         request[property] = JsonNode.Parse(value);
-        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true));
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class NeonProtocolTests
              "toolConfig":{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":[]}},
              "generationConfig":{"stopSequences":[],"responseMimeType":"text/plain","candidateCount":1}}
             """);
-        var result = GeminiInteractionRequest.Build(request, stream: true);
+        var result = GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true);
         Assert.NotNull(result["input"]);
         Assert.Null(result["generation_config"]);
     }
@@ -353,8 +353,44 @@ public sealed class NeonProtocolTests
         Assert.False(stream.Completed);
     }
 
-    [Fact]
-    public void Route_planner_recognizes_only_exact_Neon_and_honors_location_rewrites()
+    [Theory]
+    [InlineData("gemini-4-carbon", 65536, 64000)]
+    [InlineData("gemini-4-carbon", 512, 512)]
+    [InlineData("gemini-4-hydrogen", 65536, 65536)]
+    public void Native_generation_respects_the_selected_models_output_ceiling(string id, int requested, int expected)
+    {
+        var input = Object("""{"contents":[{"role":"user","parts":[{"text":"OK"}]}],"generationConfig":{}}""");
+        input["generationConfig"]!["maxOutputTokens"] = requested;
+        var request = GeminiInteractionRequest.Build(input, id, stream: true);
+        Assert.Equal(expected, request["generation_config"]!["max_output_tokens"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData("gemini-4-carbon")]
+    [InlineData("gemini-4-hydrogen")]
+    public void Native_Gemini_preserves_path_model_through_count_and_each_response_format(string id)
+    {
+        var request = Object("""{"contents":[{"parts":[{"text":"OK"}]}]}""");
+        request["model"] = "models/" + id;
+        var interaction = GeminiInteractionRequest.Build(request, id, stream: false);
+        Assert.Equal(id, interaction["model"]!.GetValue<string>());
+        Assert.Equal(id, GeminiTokenCount.Build(interaction)["model"]!.GetValue<string>());
+        var reply = Object("""{"status":"completed","steps":[]}""");
+        Assert.Equal(id, GeminiInteractionResponse.TranslateBuffered(reply, id)["modelVersion"]!.GetValue<string>());
+        var frame = new GeminiInteractionResponse(id).Accept(new JsonObject
+        {
+            ["event_type"] = "interaction.completed", ["interaction"] = reply,
+        });
+        Assert.Equal(id, frame!["modelVersion"]!.GetValue<string>());
+        request["model"] = "models/gemini-4-neon";
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, id, stream: true));
+    }
+
+    [Theory]
+    [InlineData("gemini-4-carbon")]
+    [InlineData("gemini-4-hydrogen")]
+    [InlineData("gemini-4-neon")]
+    public void Route_planner_recognizes_exact_Gemini_models_and_honors_location_rewrites(string model)
     {
         var routes = Options.Create(new RoutesConfig
         {
@@ -375,10 +411,18 @@ public sealed class NeonProtocolTests
             new CodexModelProfileCatalog(), routes, Options.Create(new OutboundBetaPolicyOptions()),
             NullLogger<ModelRoutePlanner>.Instance, NullLogger<ModelRouteResolverLog>.Instance,
             NullLogger<ProfileAdjusterLog>.Instance);
-        var direct = RouteContext("gemini-4-neon", "medium");
+        var direct = RouteContext(model, "medium");
         var aliased = RouteContext("claude-opus-5-5", "max");
 
         Assert.Equal("/chat/completions", planner.Plan(direct).Endpoint);
+        Assert.Equal(model, direct.Request.Body.Model);
+        var chat = ChatRequestBuilder.Build(direct.Request.Body, codex: false);
+        Assert.Equal(model, chat.Body["model"]!.GetValue<string>());
+        var extra = RouteContext(model, "xhigh");
+        if (model == "gemini-4-carbon")
+            Assert.Throws<ChatRequestException>(() => ChatRequestBuilder.Build(extra.Request.Body, codex: false));
+        else
+            Assert.Equal("xhigh", ChatRequestBuilder.Build(extra.Request.Body, codex: false).Effort);
         Assert.Equal("claude-opus-5.5", CopilotModelRegistry.Normalize(aliased.Request.Body.Model));
         Assert.Equal("claude-opus-5.5", Assert.Single(routes.Value.Locations).When.Model);
         Assert.Equal("gemini-4-neon", planner.Plan(aliased).ModelId);
@@ -406,7 +450,7 @@ public sealed class NeonProtocolTests
             }
             """);
 
-        var interaction = GeminiInteractionRequest.Build(request, stream: true);
+        var interaction = GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true);
 
         Assert.False(interaction["store"]!.GetValue<bool>());
         var history = interaction["input"]!.AsArray();
@@ -418,13 +462,13 @@ public sealed class NeonProtocolTests
         Assert.Equal("call_b", history[5]!["call_id"]!.GetValue<string>());
 
         request["contents"]![2]!["parts"]![0]!["functionResponse"]!["id"] = "foreign";
-        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, stream: true));
+        Assert.Throws<GeminiRequestException>(() => GeminiInteractionRequest.Build(request, GeminiModels.Neon, stream: true));
     }
 
     [Fact]
     public void Interactions_stream_flushes_a_complete_signed_call_and_one_usage_update()
     {
-        var relay = new GeminiInteractionResponse();
+        var relay = new GeminiInteractionResponse(GeminiModels.Neon);
         var data = new[]
         {
             """{"event_type":"interaction.created","interaction":{"id":"turn_1"}}""",
@@ -453,7 +497,7 @@ public sealed class NeonProtocolTests
     [Fact]
     public void An_incomplete_Interactions_response_cannot_finish_with_an_open_step()
     {
-        var relay = new GeminiInteractionResponse();
+        var relay = new GeminiInteractionResponse(GeminiModels.Neon);
         _ = relay.Accept(Object("""{"event_type":"step.start","index":0,"step":{"type":"model_output"}}"""));
         Assert.Throws<UpstreamResponseFailedException>(() => relay.Accept(
             Object("""{"event_type":"interaction.completed","interaction":{"status":"completed"}}""")));

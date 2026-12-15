@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Models.Anthropic.Request;
+using CopilotBridge.Cli.Pipeline.Routing;
 
 namespace CopilotBridge.Cli.Pipeline.Strategies.ChatCompletions;
 
@@ -17,7 +18,7 @@ internal static class ChatRequestBuilder
         if (request.OutputConfig?.Format is not null
             || (format.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
                 && ChatToolCatalog.ReadString(format, "type") != "text"))
-            throw new ChatRequestException("Neon Chat Completions does not support structured output formats.");
+            throw new ChatRequestException("Gemini Chat Completions does not support structured output formats.");
         ValidateHistoryAndReasoning(request, bag);
         var tools = ChatToolCatalog.Build(request, bag, codex);
         var messages = BuildMessages(request, bag, tools);
@@ -54,8 +55,9 @@ internal static class ChatRequestBuilder
         var effort = request.OutputConfig?.Effort?.ToLowerInvariant();
         if (effort is not null)
         {
-            if (effort is not ("low" or "medium" or "high" or "xhigh"))
-                throw new ChatRequestException("Gemini 4 Neon reasoning effort must be low, medium, high, or xhigh.");
+            if (effort is not ("low" or "medium" or "high")
+                && (effort != "xhigh" || request.Model == GeminiModels.Carbon))
+                throw new ChatRequestException($"Unsupported reasoning effort '{effort}' for {request.Model}.");
             result["reasoning_effort"] = effort;
         }
         return (result, tools, effort);
@@ -68,14 +70,14 @@ internal static class ChatRequestBuilder
             || HasValue(extra, "stop_sequences")
             || (stop.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
                 && (stop.ValueKind != JsonValueKind.Array || stop.GetArrayLength() != 0)))
-            throw new ChatRequestException("Neon Chat Completions cannot report which custom stop sequence matched.");
+            throw new ChatRequestException("Gemini Chat Completions cannot report which custom stop sequence matched.");
 
         if (request.TopK is not null)
-            throw new ChatRequestException("Neon Chat Completions does not support top_k.");
+            throw new ChatRequestException("Gemini Chat Completions does not support top_k.");
         foreach (var field in UnsupportedSamplingControls)
         {
             if (HasValue(extra, field))
-                throw new ChatRequestException($"Neon Chat Completions does not support the sampling control '{field}'.");
+                throw new ChatRequestException($"Gemini Chat Completions does not support the sampling control '{field}'.");
         }
 
         var temperature = request.Temperature ?? ReadSamplingNumber(extra, "temperature");
@@ -110,28 +112,28 @@ internal static class ChatRequestBuilder
             || HasValue(extra, "conversation")
             || ChatToolCatalog.Get(extra, "background").ValueKind == JsonValueKind.True)
         {
-            throw new ChatRequestException("Neon Chat Completions is stateless. Send the full conversation history without server-side state or background execution.");
+            throw new ChatRequestException("Gemini Chat Completions is stateless. Send the full conversation history without server-side state or background execution.");
         }
 
         var scope = ChatToolCatalog.Get(bag, "reasoning_context");
         if (scope.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
             && (scope.ValueKind != JsonValueKind.String || scope.GetString() != "all_turns"))
-            throw new ChatRequestException("Neon Chat Completions does not support a custom reasoning context scope.");
+            throw new ChatRequestException("Gemini Chat Completions does not support a custom reasoning context scope.");
         if (ChatToolCatalog.ReadString(bag, "reasoning_summary") is not (null or "auto" or "none")
             || ChatToolCatalog.Get(bag, "reasoning_extra") is { ValueKind: JsonValueKind.Object } options
                 && options.EnumerateObject().Any(option => option.Value.ValueKind != JsonValueKind.Null))
-            throw new ChatRequestException("Neon Chat Completions does not support the requested reasoning summary or extension.");
+            throw new ChatRequestException("Gemini Chat Completions does not support the requested reasoning summary or extension.");
 
         if (request.Thinking is ThinkingConfigEnabled or ThinkingConfigDisabled
             or ThinkingConfigAdaptive { Display: not (null or "omitted") }
             || request.OutputConfig?.TaskBudget is not null)
-            throw new ChatRequestException("Neon Chat Completions supports adaptive reasoning effort without an explicit thinking budget, display, or disable override.");
+            throw new ChatRequestException("Gemini Chat Completions supports adaptive reasoning effort without an explicit thinking budget, display, or disable override.");
         // Claude Code sends keep-all thinking as a default. Foreign reasoning
         // is already excluded from replay, and this default does not edit text or tools.
         if (request.ContextManagement?.Edits?.Any(edit =>
                 edit is not ClearThinking20251015Edit { Keep: { ValueKind: JsonValueKind.String } keep }
                 || keep.GetString() != "all") == true)
-            throw new ChatRequestException("Neon Chat Completions does not support the requested context-management edits.");
+            throw new ChatRequestException("Gemini Chat Completions does not support the requested context-management edits.");
     }
 
     private static bool HasValue(JsonElement source, string field) =>
@@ -174,7 +176,7 @@ internal static class ChatRequestBuilder
                         // Reasoning data from other protocols cannot be replayed on Chat.
                         break;
                     default:
-                        throw new ChatRequestException("Neon Chat Completions supports text and local tool history.");
+                        throw new ChatRequestException("Gemini Chat Completions supports text and local tool history.");
                 }
             }
         }
@@ -230,7 +232,7 @@ internal static class ChatRequestBuilder
                 history.AppendResult(Required(item, "call_id"), ReadResult(ChatToolCatalog.Get(item, "output")));
                 return;
             default:
-                throw new ChatRequestException($"Neon cannot translate Codex input item '{kind ?? "missing"}'.");
+                throw new ChatRequestException($"Gemini cannot translate Codex input item '{kind ?? "missing"}'.");
         }
     }
 
@@ -244,7 +246,7 @@ internal static class ChatRequestBuilder
             return string.Join("\n", content.EnumerateArray().Select(part =>
                 ChatToolCatalog.ReadString(part, "type") is "text" or "input_text" or "output_text"
                 && ChatToolCatalog.ReadString(part, "text") is { } text
-                    ? text : throw new ChatRequestException("Neon tool results must contain supported text content.")));
+                    ? text : throw new ChatRequestException("Gemini tool results must contain supported text content.")));
         }
         return content.GetRawText();
     }
@@ -274,7 +276,7 @@ internal static class ChatRequestBuilder
         if (ChatToolCatalog.ReadString(codex, "type") is "function" or "custom"
             && ChatToolCatalog.ReadString(codex, "name") is { } name)
             return ForcedTool(new ChatTool(name, ChatToolCatalog.ReadString(codex, "namespace"), false));
-        throw new ChatRequestException("Neon cannot run the requested Codex tool choice.");
+        throw new ChatRequestException("Gemini cannot run the requested Codex tool choice.");
     }
 
     private static JsonObject ForcedTool(ChatTool tool) => new()
@@ -315,7 +317,7 @@ internal static class ChatRequestBuilder
         {
             catalog.ValidateHistory(tool);
             if (!_unmatchedCalls.Add(id))
-                throw new ChatRequestException("Neon conversation contains a duplicate tool call ID.");
+                throw new ChatRequestException("Gemini conversation contains a duplicate tool call ID.");
             var item = StartOrContinue("assistant");
             if (item["tool_calls"] is not JsonArray calls)
             {
@@ -333,7 +335,7 @@ internal static class ChatRequestBuilder
         public void AppendResult(string callId, string output)
         {
             if (!_unmatchedCalls.Remove(callId))
-                throw new ChatRequestException("Tool result has no matching call in the Neon conversation.");
+                throw new ChatRequestException("Tool result has no matching call in the Gemini conversation.");
             _current = null;
             _previousRole = null;
             Messages.Add((JsonNode)new JsonObject

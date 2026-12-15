@@ -143,9 +143,9 @@ internal static class ClaudeCodeCountTokensEndpoint
                 // Preserve every unmodeled field for the working native protocol.
                 upstreamBody = inboundBody;
             }
-            else if (target is { Vendor: BackendVendor.CopilotOpenAi, ModelId: GeminiNeon.ModelId })
+            else if (GeminiModels.IsChatTarget(target))
             {
-                // Neon generation uses Chat Completions while Copilot exposes
+                // Gemini generation uses Chat Completions while Copilot exposes
                 // token counting through the Anthropic count endpoint.
                 var countBody = System.Text.Json.Nodes.JsonNode.Parse(inboundBody)?.AsObject()
                     ?? throw new JsonException("Expected an object for the token count.");

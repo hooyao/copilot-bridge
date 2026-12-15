@@ -20,7 +20,7 @@ internal sealed class ChatToolCatalog
         foreach (var tool in request.Tools ?? [])
         {
             if (tool.Type is not (null or "custom"))
-                throw new ChatRequestException($"Neon cannot run the provider-hosted tool '{tool.Name}'.");
+                throw new ChatRequestException($"Gemini cannot run the provider-hosted tool '{tool.Name}'.");
             var schema = tool.InputSchema switch
             {
                 { Raw: { } raw } => ParseNode(raw),
@@ -51,7 +51,7 @@ internal sealed class ChatToolCatalog
         if (_byAlias.TryGetValue(tool.Alias, out var prior) || _historyByAlias.TryGetValue(tool.Alias, out prior))
         {
             if (prior != tool)
-                throw new ChatRequestException($"Neon tool history maps distinct tools to '{tool.Alias}'.");
+                throw new ChatRequestException($"Gemini tool history maps distinct tools to '{tool.Alias}'.");
             return;
         }
 
@@ -96,7 +96,7 @@ internal sealed class ChatToolCatalog
                     // choice of any of them is rejected by the request builder.
                     break;
                 default:
-                    throw new ChatRequestException($"Neon cannot translate Codex tool type '{type ?? "missing"}'.");
+                    throw new ChatRequestException($"Gemini cannot translate Codex tool type '{type ?? "missing"}'.");
             }
         }
     }
@@ -104,7 +104,7 @@ internal sealed class ChatToolCatalog
     private void Add(ChatTool tool, string? description, JsonNode? schema, bool? strict)
     {
         if (strict == true)
-            throw new ChatRequestException($"Neon Chat Completions cannot guarantee strict schema enforcement for tool '{tool.Name}'.");
+            throw new ChatRequestException($"Gemini Chat Completions cannot guarantee strict schema enforcement for tool '{tool.Name}'.");
         if (_byAlias.TryGetValue(tool.Alias, out var prior))
         {
             if (prior == tool) return;

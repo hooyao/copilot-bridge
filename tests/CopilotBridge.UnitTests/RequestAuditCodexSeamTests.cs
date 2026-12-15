@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CopilotBridge.UnitTests;
@@ -34,11 +35,13 @@ public class RequestAuditCodexSeamTests
 {
     private sealed class StubClient(HttpResponseMessage resp) : ICopilotClient
     {
+        public bool Vision { get; private set; }
         public byte[]? LastResponsesBody { get; private set; }
 
         public ValueTask<HttpResponseMessage> PostResponsesAsync(
             ReadOnlyMemory<byte> body, bool vision = false, CancellationToken ct = default)
         {
+            Vision = vision;
             LastResponsesBody = body.ToArray();
             return new(resp);
         }
@@ -127,7 +130,7 @@ public class RequestAuditCodexSeamTests
     private const string CodexRequest =
         """{"model":"gpt-5.3-codex","instructions":"sys","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"codex-probe"}]}],"reasoning":{"effort":"high"}}""";
 
-    private sealed record Result(List<BridgeIoPayload> Audits, byte[]? PostedBody);
+    private sealed record Result(List<BridgeIoPayload> Audits, byte[]? PostedBody, bool Vision);
 
     private static async Task<Result> RunCodex(
         string requestJson,
@@ -152,7 +155,11 @@ public class RequestAuditCodexSeamTests
             }),
             NullLogger<CopilotResponsesStrategy>.Instance);
 
-        var http = new DefaultHttpContext();
+        using var services = new ServiceCollection()
+            .AddSingleton<ICopilotClient>(client)
+            .AddSingleton(Options.Create(timeouts ?? new UpstreamTimeoutOptions()))
+            .BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
         http.Request.Method = "POST";
         http.Request.Path = "/codex/responses";
         http.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(requestJson));
@@ -172,7 +179,43 @@ public class RequestAuditCodexSeamTests
         var audits = recorder.Events
             .Select(e => e.Properties.TryGetValue("Payload", out var p) ? p as BridgeIoPayload : null)
             .Where(p => p is not null).Select(p => p!).ToList();
-        return new Result(audits, client.LastResponsesBody);
+        return new Result(audits, client.LastResponsesBody, client.Vision);
+    }
+
+    [Theory]
+    [InlineData("""{"model":"grok-4.7","input":[{"content":[{"type":"input\u005fimage","image_url":"data:image/png;base64,AA=="}]}]}""", true)]
+    [InlineData("""{"model":"grok-4.7","input":[{"type":"function_call_output","output":[{"type":"input\u005fimage","file_id":"img"}]}]}""", true)]
+    [InlineData("""{"model":"grok-4.7","input":"input_image"}""", false)]
+    public async Task Grok_detects_image_blocks_without_rewriting_the_request(string request, bool vision)
+    {
+        var result = await RunCodex(request, tracingEnabled: false);
+        Assert.Equal(Encoding.UTF8.GetBytes(request), result.PostedBody);
+        Assert.Equal(vision, result.Vision);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Grok_preserves_opaque_tools_exact_bytes_and_upstream_errors(bool rejected)
+    {
+        const string input = """
+            { "input":[{"type":"future_item","model":"gpt-6-sol"}], "model":"grok-4.7",
+              "store":true,"tools":[{"type":"custom","name":"exec","format":{"type":"grammar"}}] }
+            """;
+        var data = rejected
+            ? """{"error":{"type":"invalid_request_error","message":"custom tool unsupported"}}"""
+            : "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"custom_tool_call\",\"input\":\"x\"}}\r\n\r\n";
+        var bytes = Encoding.UTF8.GetBytes(data);
+        var upstream = rejected ? BufferedResponse(bytes) : StreamingResponse(new MemoryStream(bytes));
+        if (rejected) upstream.StatusCode = HttpStatusCode.BadRequest;
+        var result = await RunCodex(input, tracingEnabled: true, upstream);
+        Assert.Equal(Encoding.UTF8.GetBytes(input), result.PostedBody);
+        foreach (var kind in new[] { "inbound-resp", "upstream-resp" })
+        {
+            var response = Assert.Single(result.Audits, row => row.Kind == kind);
+            Assert.Equal(rejected ? 400 : 200, response.Status);
+            Assert.Equal(data, BodyText(response));
+        }
     }
 
     private static string BodyText(BridgeIoPayload p) => Encoding.UTF8.GetString(p.Body, 0, p.BodyLength);

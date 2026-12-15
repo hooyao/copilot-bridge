@@ -17,7 +17,11 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         var catalogPath = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PI_MODELS_FILE");
         if (string.IsNullOrEmpty(catalogPath))
         {
-            yield return [GeminiNeon.ModelId, "/gemini"];
+            yield return [GeminiModels.Neon, "/gemini"];
+            yield return ["gemini-4-carbon", "/gemini"];
+            yield return ["gemini-4-hydrogen", "/gemini"];
+            yield return ["gpt-4.1", "/openai"];
+            yield return ["grok-4.7", "/openai"];
             yield return ["gpt-6.2-sol", "/openai"];
             yield return ["mai-code-2", "/openai"];
             yield break;
@@ -34,7 +38,13 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(ModelCases))]
-    public async Task Pi_configured_provider_runs_multi_tool_task(string model, string route)
+    public Task Pi_configured_provider_runs_multi_tool_task(string model, string route) =>
+        RunAsync(model, route, "low");
+
+    [Fact]
+    public Task Pi_Grok_max_runs_multi_tool_task() => RunAsync("grok-4.7", "/openai", "max");
+
+    private async Task RunAsync(string model, string route, string effort)
     {
         const string provider = "copilot-bridge";
         const string prompt = """
@@ -102,7 +112,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         };
         foreach (var argument in new[]
         {
-            "--agent-dir", agentOverride, "--model", $"{provider}/{model}", "--thinking", "low",
+            "--agent-dir", agentOverride, "--model", $"{provider}/{model}", "--thinking", effort,
             "--tools", "read,write,edit", "--no-session", "--offline", "--no-extensions",
             "--no-skills", "--no-mcp", "--print", "--mode", "json", prompt,
         })
@@ -124,7 +134,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         var answer = Path.Combine(work.Path, "answer.txt");
         if (File.Exists(answer)) File.Copy(answer, Path.Combine(bridge.TraceDir, "pi-answer.txt"));
         var manifest = BehaviorRun.Write(new BehaviorManifest(
-            CaseId: $"pi-native-{model}-multiple-tools", Client: "pi", Route: route, Model: model,
+            CaseId: $"pi-native-{model}-{effort}-multiple-tools", Client: "pi", Route: route, Model: model,
             Scenario: ServeScenario.Passthrough, ClientExitCode: process.ExitCode,
             DurationSeconds: clock.Elapsed.TotalSeconds, TraceDir: bridge.TraceDir,
             DispatchLogPath: null, DispatchSinceUnix: 0, DispatchUntilUnix: 0,

@@ -6,9 +6,7 @@ namespace CopilotBridge.Cli.Pipeline.Adapters.Gemini;
 /// <summary>Translates native GenerateContent history to stateless Copilot Interaction steps.</summary>
 internal static class GeminiInteractionRequest
 {
-    private const string QualifiedModelId = "models/" + GeminiNeon.ModelId;
-
-    public static JsonObject Build(JsonObject request, bool stream)
+    public static JsonObject Build(JsonObject request, string model, bool stream)
     {
         foreach (var (name, value) in request)
         {
@@ -21,10 +19,14 @@ internal static class GeminiInteractionRequest
                 case "toolConfig":
                 case "generationConfig":
                 case "safetySettings" when value is JsonArray { Count: 0 }:
-                case "model" when value.GetValue<string>() is GeminiNeon.ModelId or QualifiedModelId:
+                    break;
+                case "model":
+                    var id = value.GetValue<string>();
+                    if (id != model && id != "models/" + model)
+                        throw new GeminiRequestException("The body model must match the model in the URL.");
                     break;
                 default:
-                    throw new GeminiRequestException($"Neon does not support the Gemini request field '{name}' with the requested value.");
+                    throw new GeminiRequestException($"This gateway does not support the Gemini request field '{name}' with the requested value.");
             }
         }
         if (request["toolConfig"] is { } toolConfig)
@@ -42,7 +44,7 @@ internal static class GeminiInteractionRequest
 
         var result = new JsonObject
         {
-            ["model"] = GeminiNeon.ModelId,
+            ["model"] = model,
             ["store"] = false,
             ["stream"] = stream,
             ["input"] = input,
@@ -57,6 +59,11 @@ internal static class GeminiInteractionRequest
         if (request["generationConfig"] is { } generation)
         {
             var settings = BuildGenerationConfig(generation.AsObject());
+            // Antigravity defaults to 65,536 even for Carbon. Only the
+            // Interactions wire contract has this verified ceiling.
+            if (model == GeminiModels.Carbon && settings["max_output_tokens"] is JsonValue limit
+                && limit.GetValue<int>() > GeminiModels.CarbonMaxOutputTokens)
+                settings["max_output_tokens"] = GeminiModels.CarbonMaxOutputTokens;
             if (settings.Count > 0) result["generation_config"] = settings;
         }
         return result;
@@ -173,7 +180,7 @@ internal static class GeminiInteractionRequest
             if (value is null || name is "name" or "description" or "parameters" or "parametersJsonSchema"
                 || name == "behavior" && value.GetValue<string>() is "BLOCKING" or "UNSPECIFIED" or "BEHAVIOR_UNSPECIFIED")
                 continue;
-            throw new GeminiRequestException($"Neon does not support the Gemini function declaration field '{name}' with the requested value.");
+            throw new GeminiRequestException($"This gateway does not support the Gemini function declaration field '{name}' with the requested value.");
         }
     }
 
@@ -241,12 +248,12 @@ internal static class GeminiInteractionRequest
                                 result["thinking_summaries"] = setting.GetValue<bool>() ? "auto" : "none";
                                 break;
                             default:
-                                throw new GeminiRequestException("Neon does not support the requested thinking configuration.");
+                                throw new GeminiRequestException("Gemini does not support the requested thinking configuration.");
                         }
                     }
                     break;
                 default:
-                    throw new GeminiRequestException($"Neon does not support the generation setting '{name}' with the requested value.");
+                    throw new GeminiRequestException($"Gemini does not support the generation setting '{name}' with the requested value.");
             }
         }
         return result;
@@ -258,14 +265,14 @@ internal static class GeminiInteractionRequest
         {
             if (value is null) continue;
             if (name != "functionCallingConfig" || value is not JsonObject calling)
-                throw new GeminiRequestException("Neon only supports default Gemini function calling.");
+                throw new GeminiRequestException("Gemini only supports default Gemini function calling.");
             foreach (var (option, setting) in calling)
             {
                 if (setting is null
                     || option == "mode" && setting.GetValue<string>() is "AUTO" or "MODE_UNSPECIFIED"
                     || option == "allowedFunctionNames" && setting is JsonArray { Count: 0 })
                     continue;
-                throw new GeminiRequestException("Neon does not support Gemini function-calling restrictions.");
+                throw new GeminiRequestException("Gemini does not support Gemini function-calling restrictions.");
             }
         }
     }

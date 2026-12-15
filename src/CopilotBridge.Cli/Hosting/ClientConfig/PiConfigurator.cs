@@ -88,24 +88,48 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
             var limits = model.Capabilities?.Limits;
             var supports = model.Capabilities?.Supports;
             if (limits?.MaxContextWindowTokens is not > 0 || limits.MaxOutputTokens is not > 0
-                || model.SupportedEndpoints is not { } endpoints
                 || supports?.Streaming == false || supports?.ToolCalls == false
                 || string.Equals(model.Policy?.State, "disabled", StringComparison.OrdinalIgnoreCase)
                 || string.IsNullOrWhiteSpace(model.Id))
                 continue;
 
+            var endpoints = model.SupportedEndpoints ?? [];
             var target = registry.Resolve(model.Id);
             string api;
             string url;
             IReadOnlyList<string> efforts;
             JsonObject compat;
-            var nativeGemini = GeminiNeon.SupportsNativeGateway(model);
+            var nativeGemini = GeminiModels.SupportsNativeGateway(model);
             if (nativeGemini)
             {
                 api = "google-generative-ai";
-                url = connection.GeminiBaseUrl + "/" + GeminiNeon.NativeApiVersion;
+                url = connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion;
                 efforts = ["low", "medium", "high"];
                 compat = new JsonObject { ["supportsStrictMode"] = false };
+            }
+            else if (OpenAiPassthroughModels.IsLegacyChat(model.Id)
+                && (endpoints.Count == 0 || endpoints.Contains("/chat/completions", StringComparer.Ordinal)))
+            {
+                api = "openai-completions";
+                url = connection.CodexBaseUrl;
+                efforts = [];
+                compat = new JsonObject
+                {
+                    ["supportsStore"] = false,
+                    ["supportsDeveloperRole"] = false,
+                    ["supportsReasoningEffort"] = false,
+                    ["supportsStrictMode"] = false,
+                    ["maxTokensField"] = "max_tokens",
+                };
+            }
+            else if (model.Id == OpenAiPassthroughModels.Grok && endpoints.Contains("/responses", StringComparer.Ordinal))
+            {
+                api = "openai-responses";
+                url = connection.CodexBaseUrl;
+                // December 2026: Grok 4.7 now accepts max, including a
+                // captured Pi tool request (AccountModelContractTests).
+                efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
+                compat = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
             }
             else if (target?.Vendor == BackendVendor.CopilotResponses
                 && endpoints.Contains("/responses", StringComparer.Ordinal)
@@ -191,8 +215,8 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
             return false;
         var expected = value switch
         {
-            "google-generative-ai" => connection.GeminiBaseUrl + "/" + GeminiNeon.NativeApiVersion,
-            "openai-responses" => connection.CodexBaseUrl,
+            "google-generative-ai" => connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion,
+            "openai-responses" or "openai-completions" => connection.CodexBaseUrl,
             "anthropic-messages" => connection.ClaudeCodeBaseUrl,
             _ => null,
         };
@@ -206,7 +230,7 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
         && Uri.TryCreate(text, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback && uri.AbsolutePath == "/pi/v1"
         && provider["models"] is JsonArray { Count: 1 } models
-        && models[0] is JsonObject model && HasValue(model["id"], GeminiNeon.ModelId);
+        && models[0] is JsonObject model && HasValue(model["id"], GeminiModels.Neon);
 
     private static bool HasValue(JsonNode? node, string expected) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) && text == expected;
