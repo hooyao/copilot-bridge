@@ -11,6 +11,43 @@ public sealed class PiConfiguratorTests
 {
     private static readonly BridgeConnection Connection = new(18765);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Models_changed_during_discovery_abort_even_when_configuration_is_a_noop(bool existed)
+    {
+        const string key = "PI_CODING_AGENT_DIR";
+        var old = Environment.GetEnvironmentVariable(key);
+        var agent = Directory.CreateTempSubdirectory("pi-models-guard-");
+        try
+        {
+            Environment.SetEnvironmentVariable(key, agent.FullName);
+            Directory.CreateDirectory(Path.Combine(agent.FullName, "extensions"));
+            var extension = Path.Combine(agent.FullName, "extensions", "copilot-bridge.ts");
+            var models = Path.Combine(agent.FullName, "models.json");
+            var settings = Path.Combine(agent.FullName, "settings.json");
+            File.WriteAllText(extension, PiConfigurator.Extension(Connection));
+            const string preference = """{"defaultProvider":"copilot-bridge","defaultModel":"gpt-6.3-astra"}""";
+            File.WriteAllText(settings, preference);
+            if (existed) File.WriteAllText(models, "{\"providers\":{\"other\":{}}}");
+            const string concurrent = """{"providers":{"copilot-bridge":{"custom":"new-override"}}}""";
+            using var http = new HttpClient(new CatalogHandler(() => File.WriteAllText(models, concurrent)));
+            var configurator = new PiConfigurator(http);
+            var plan = await configurator.PlanAsync(Connection, ConfigScope.Global, default);
+            Assert.True(plan.IsNoOp);
+            Assert.True(plan.RequiresValidation);
+            Assert.Throws<ClientConfigException>(() => configurator.Apply(plan));
+            Assert.Equal(concurrent, File.ReadAllText(models));
+            Assert.Equal(preference, File.ReadAllText(settings));
+            Assert.False(File.Exists(extension + ".bak"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, old);
+            agent.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Fresh_install_registers_a_live_provider_without_writing_a_catalog()
     {
@@ -186,13 +223,16 @@ public sealed class PiConfiguratorTests
         },
     };
 
-    private sealed class CatalogHandler : HttpMessageHandler
+    private sealed class CatalogHandler(Action? afterDiscovery = null) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            afterDiscovery?.Invoke();
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent("{\"models\":[{\"id\":\"gpt-6.3-astra\",\"api\":\"openai-responses\",\"baseUrl\":\""
                     + request.RequestUri!.GetLeftPart(UriPartial.Authority) + "/openai\"}]}"),
             });
+        }
     }
 }

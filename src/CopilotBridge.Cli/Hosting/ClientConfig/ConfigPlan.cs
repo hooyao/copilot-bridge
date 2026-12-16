@@ -20,6 +20,8 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 /// shown under <c>--dry-run</c>.</param>
 /// <param name="CompletionExitCode">Nonzero when safe files can be installed but
 /// configuration still needs an explicitly reported follow-up.</param>
+/// <param name="ReadGuards">Files read during planning that must remain unchanged
+/// even when no write is planned for them.</param>
 internal sealed record ConfigPlan(
     string ClientId,
     ConfigScope Scope,
@@ -28,8 +30,10 @@ internal sealed record ConfigPlan(
     string? OriginalContent,
     IReadOnlyList<string> Summary,
     ConfigPlan? Companion = null,
-    int CompletionExitCode = 0)
+    int CompletionExitCode = 0,
+    IReadOnlyList<(string Path, string? Content)>? ReadGuards = null)
 {
+    internal bool RequiresValidation => ReadGuards is { Count: > 0 };
     /// <summary>True when the target file already exists with identical content —
     /// applying is a no-op and needs no write or backup.</summary>
     public bool IsNoOp => !HasContentChanges && Companion is null or { IsNoOp: true };

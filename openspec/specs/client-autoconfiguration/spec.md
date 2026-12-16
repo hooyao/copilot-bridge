@@ -457,6 +457,13 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **WHEN** a target file changes or is created after configuration planning
 - **THEN** applying the plan aborts before overwriting that file
 - **AND** earlier writes are rolled back without replacing subsequent user edits
+- **AND** the actual version captured for replacement is validated and a save before publication is preserved
+- **AND** `models.json` is revalidated even when no migration or other file changes were planned
+
+#### Scenario: Unix configuration preserves private data permissions
+
+- **WHEN** configuration writes files that can contain preserved private settings or provider keys
+- **THEN** temporary files are private from creation and existing Unix permissions are preserved on publication and backup
 
 #### Scenario: Copilot exposes hidden aliases
 

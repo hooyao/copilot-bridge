@@ -5,6 +5,8 @@ using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Endpoints.Pi;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models;
+using CopilotBridge.Cli.Pipeline;
+using CopilotBridge.Cli.Pipeline.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using OptionsFactory = Microsoft.Extensions.Options.Options;
@@ -12,7 +14,8 @@ using OptionsFactory = Microsoft.Extensions.Options.Options;
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
 internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
-    Action<ConfigPlan, string?>? rollbackFile = null) : IClientConfigurator
+    Action<ConfigPlan, string?>? rollbackFile = null,
+    Action<ConfigPlan>? beforePublish = null) : IClientConfigurator
 {
     private const string Marker = "// Managed by copilot-bridge config pi";
     private static readonly JsonSerializerOptions WriteOptions = new(JsonContext.Default.Options) { WriteIndented = true };
@@ -30,14 +33,15 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
         var originalSettings = File.Exists(settingsPath) ? await File.ReadAllTextAsync(settingsPath, ct) : null;
         var settings = ParseSettings(originalSettings);
         var modelsPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "models.json");
-        var migration = MigrateStaticModels(scope, modelsPath,
-            File.Exists(modelsPath) ? await File.ReadAllTextAsync(modelsPath, ct) : null);
+        var originalModels = File.Exists(modelsPath) ? await File.ReadAllTextAsync(modelsPath, ct) : null;
+        var migration = MigrateStaticModels(scope, modelsPath, originalModels);
         var catalog = await DiscoverAsync(connection, ct);
         var plan = BuildPlan(connection, scope, path, original, settingsPath, originalSettings, settings, catalog);
         return plan with
         {
             Companion = plan.Companion! with { Companion = migration },
             Summary = migration is null ? plan.Summary : [.. plan.Summary, .. migration.Summary],
+            ReadGuards = migration is null ? [(modelsPath, originalModels)] : null,
         };
     }
 
@@ -71,15 +75,17 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
         string? backup = null;
         try
         {
+            ValidateReadGuards(plan);
             for (ConfigPlan? current = plan; current is not null; current = current.Companion)
             {
                 var existing = File.Exists(current.TargetPath) ? File.ReadAllText(current.TargetPath) : null;
                 if (!string.Equals(existing, current.OriginalContent, StringComparison.Ordinal))
                     throw new ClientConfigException($"Pi configuration changed while planning: {current.TargetPath}. Rerun config pi.");
-                var previous = ConfigFileWriter.Write(current);
+                var previous = PiConfigFileWriter.Write(current, beforePublish);
                 if (current.HasContentChanges) applied.Add((current, previous));
                 backup = previous ?? backup;
             }
+            ValidateReadGuards(plan);
             return backup;
         }
         catch (Exception failure)
@@ -91,8 +97,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
                 {
                     if (!File.Exists(written.TargetPath) || File.ReadAllText(written.TargetPath) != written.NewContent) continue;
                     if (rollbackFile is not null) rollbackFile(written, previous);
-                    else if (previous is not null) File.Move(previous, written.TargetPath, overwrite: true);
-                    else File.Delete(written.TargetPath);
+                    else PiConfigFileWriter.Restore(written, previous);
                 }
                 catch (Exception restoreFailure) { rollbackErrors.Add(restoreFailure); }
             }
@@ -100,6 +105,17 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
                 throw new AggregateException("Pi configuration failed and some files could not be restored. Check the preserved backups.",
                     [failure, .. rollbackErrors]);
             throw;
+        }
+    }
+
+    private static void ValidateReadGuards(ConfigPlan plan)
+    {
+        if (plan.ReadGuards is not { } guards) return;
+        foreach (var (path, expected) in guards)
+        {
+            var actual = File.Exists(path) ? File.ReadAllText(path) : null;
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                throw new ClientConfigException($"Pi configuration changed while planning: {path}. Rerun config pi.");
         }
     }
 
@@ -191,6 +207,8 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
         if (legacy && model["id"]?.ToString() == "gemini-4-neon")
             return (api is null or "openai-completions")
                 && (!model.ContainsKey("baseUrl") || model["baseUrl"]?.ToString() == providerUrl.AbsoluteUri);
+        var id = model["id"]?.ToString();
+        if (id is null || !HasGeneratedProtocolAndCompatibility(id, api, model["compat"])) return false;
         var path = api switch
         {
             "openai-responses" or "openai-completions" => providerUrl.AbsolutePath,
@@ -201,6 +219,41 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
         return path is not null && Uri.TryCreate(model["baseUrl"]?.ToString(), UriKind.Absolute, out var url)
             && url.GetLeftPart(UriPartial.Authority) == providerUrl.GetLeftPart(UriPartial.Authority)
             && url.AbsolutePath == path && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0;
+    }
+
+    private static bool HasGeneratedProtocolAndCompatibility(string id, string? api, JsonNode? compatibility)
+    {
+        string expectedApi;
+        JsonObject expected;
+        if (GeminiModels.IsKnown(id))
+        {
+            expectedApi = "google-generative-ai";
+            expected = new JsonObject { ["supportsStrictMode"] = false };
+        }
+        else if (OpenAiPassthroughModels.IsLegacyChat(id))
+        {
+            expectedApi = "openai-completions";
+            expected = new JsonObject
+            {
+                ["supportsStore"] = false, ["supportsDeveloperRole"] = false,
+                ["supportsReasoningEffort"] = false, ["supportsStrictMode"] = false, ["maxTokensField"] = "max_tokens",
+            };
+        }
+        else if (id == OpenAiPassthroughModels.Grok || new CodexModelProfileCatalog().Get(id) is not null)
+        {
+            expectedApi = "openai-responses";
+            expected = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
+        }
+        else if (new ModelProfileCatalog().Get(id) is { } messages)
+        {
+            expectedApi = "anthropic-messages";
+            expected = new JsonObject { ["supportsLongCacheRetention"] = false };
+            if (messages.Thinking == ThinkingPolicy.AdaptiveOnly) expected["forceAdaptiveThinking"] = true;
+            else if (compatibility is JsonObject { Count: 2 } candidate && candidate["forceAdaptiveThinking"]?.ToString() == "true")
+                expected["forceAdaptiveThinking"] = true;
+        }
+        else return false;
+        return api == expectedApi && JsonNode.DeepEquals(compatibility, expected);
     }
 
     private async Task<JsonArray?> DiscoverAsync(BridgeConnection connection, CancellationToken ct)

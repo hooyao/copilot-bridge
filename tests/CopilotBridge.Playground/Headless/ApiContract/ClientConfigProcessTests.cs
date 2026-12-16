@@ -31,7 +31,9 @@ public sealed class ClientConfigProcessTests
         var environment = new Dictionary<string, string?> { ["PI_CODING_AGENT_DIR"] = isolated.Path };
         const string stale = """
             {"providers":{"copilot-bridge":{"name":"Copilot Bridge","baseUrl":"http://localhost:1/openai","apiKey":"copilot-bridge-local",
-            "models":[{"id":"stale-static-model","api":"openai-completions","baseUrl":"http://localhost:1/openai"}]}}}
+            "models":[{"id":"gpt-4.1","api":"openai-completions","baseUrl":"http://localhost:1/openai",
+            "compat":{"supportsStore":false,"supportsDeveloperRole":false,"supportsReasoningEffort":false,
+            "supportsStrictMode":false,"maxTokensField":"max_tokens"}}]}}}
             """;
         var file = Path.Combine(isolated.Path, "models.json");
         File.WriteAllText(file, stale);

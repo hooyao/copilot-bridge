@@ -153,6 +153,12 @@ jobs:
           dotnet test tests/CopilotBridge.UnitTests/CopilotBridge.UnitTests.csproj
           -c Debug --filter "FullyQualifiedName~UpdatePipeTransportTests"
 
+      - name: Test Pi config files (unix)
+        if: runner.os != 'Windows'
+        run: >
+          dotnet test tests/CopilotBridge.UnitTests/CopilotBridge.UnitTests.csproj
+          -c Debug --filter "FullyQualifiedName~PiDefaultConfigTests|FullyQualifiedName~PiConfiguratorTests"
+
       # Publish only the CLI project for this RID. A bare `dotnet publish` drives
       # the AOT native link: clang+binutils on ubuntu, Xcode CLT on macos-15, and
       # the MSVC toolchain (incl. native ARM64) on windows-11-arm are all present

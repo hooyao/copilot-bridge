@@ -73,7 +73,7 @@ internal static class ConfigCommand
             return plan.CompletionExitCode;
         }
 
-        if (plan.IsNoOp)
+        if (plan.IsNoOp && !plan.RequiresValidation)
         {
             Console.WriteLine(plan.CompletionExitCode == 0 ? "Already up to date; nothing to write."
                 : "Files are up to date; complete the follow-up shown above.");
@@ -83,7 +83,7 @@ internal static class ConfigCommand
         try
         {
             var backup = configurator.Apply(plan);
-            Console.WriteLine($"Wrote {plan.TargetPath}");
+            Console.WriteLine(plan.IsNoOp ? "Verified configuration; no files needed updating." : $"Wrote {plan.TargetPath}");
             if (backup is not null)
             {
                 Console.WriteLine($"Backup: {backup}");

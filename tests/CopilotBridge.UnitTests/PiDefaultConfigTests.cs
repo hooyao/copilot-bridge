@@ -96,7 +96,8 @@ public sealed class PiDefaultConfigTests
         {
             ["name"] = "Copilot Bridge", ["apiKey"] = "copilot-bridge-local",
             ["baseUrl"] = "http://localhost:8765/openai", ["models"] = new JsonArray(new JsonObject
-            { ["id"] = "user-model", ["api"] = api, ["baseUrl"] = url }),
+            { ["id"] = "gpt-6.3-astra", ["api"] = api, ["baseUrl"] = url,
+              ["compat"] = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false } }),
         } } }.ToJsonString();
         Assert.Throws<ClientConfigException>(() => PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original));
     }
@@ -162,7 +163,8 @@ public sealed class PiDefaultConfigTests
     {
         const string original = """
             {"$schema":"keep","providers":{"copilot-bridge":{"name":"Copilot Bridge","apiKey":"copilot-bridge-local",
-            "baseUrl":"http://localhost:8765/openai","models":[{"id":"stale","api":"openai-responses","baseUrl":"http://localhost:8765/openai"}]},
+            "baseUrl":"http://localhost:8765/openai","models":[{"id":"gpt-6.3-astra","api":"openai-responses","baseUrl":"http://localhost:8765/openai",
+            "compat":{"supportsStrictMode":false,"supportsLongCacheRetention":false}}]},
             "other":{"apiKey":"private-control","models":[{"id":"user-model"}]}}}
             """;
         var plan = PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original)!;
@@ -179,5 +181,78 @@ public sealed class PiDefaultConfigTests
             """;
         var migrated = PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", legacy)!;
         Assert.Null(JsonNode.Parse(migrated.NewContent)!["providers"]!["copilot-bridge-neon"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_save_between_capture_and_publish_wins_without_losing_either_version(bool existed)
+    {
+        var directory = Directory.CreateTempSubdirectory("pi-publish-race-");
+        try
+        {
+            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
+            var settingsPath = Path.Combine(directory.FullName, "settings.json");
+            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
+            var original = existed ? "{\"theme\":\"dark\"}" : null;
+            File.WriteAllText(extension, originalExtension);
+            if (original is not null) File.WriteAllText(settingsPath, original);
+            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
+                settingsPath, original, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
+            const string saved = "{\"theme\":\"saved-after-backup\"}";
+            var configurator = new PiConfigurator(beforePublish: current =>
+            {
+                if (current.TargetPath == settingsPath) File.WriteAllText(settingsPath, saved);
+            });
+            Assert.ThrowsAny<IOException>(() => configurator.Apply(plan));
+            Assert.Equal(saved, File.ReadAllText(settingsPath));
+            Assert.Equal(originalExtension, File.ReadAllText(extension));
+            if (existed) Assert.Equal(original, File.ReadAllText(settingsPath + ".bak"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("claude-sonnet-4.6", "openai-responses", false)]
+    [InlineData("gpt-6.3-astra", "openai-responses", true)]
+    [InlineData("unverified-model", "openai-responses", false)]
+    public void Ambiguous_model_protocols_or_compatibility_are_not_migrated(string id, string api, bool strict)
+    {
+        var original = new JsonObject { ["providers"] = new JsonObject { ["copilot-bridge"] = new JsonObject
+        {
+            ["name"] = "Copilot Bridge", ["apiKey"] = "copilot-bridge-local", ["baseUrl"] = "http://localhost:8765/openai",
+            ["models"] = new JsonArray(new JsonObject { ["id"] = id, ["api"] = api, ["baseUrl"] = "http://localhost:8765/openai",
+                ["compat"] = new JsonObject { ["supportsStrictMode"] = strict, ["supportsLongCacheRetention"] = false } }),
+        } } }.ToJsonString();
+        Assert.Throws<ClientConfigException>(() => PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Unix_configuration_is_private_before_publication_and_keeps_restrictive_permissions(bool existed)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var directory = Directory.CreateTempSubdirectory("pi-private-config-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = existed ? "{\"private-control\":\"preserve\"}" : null;
+            var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            if (original is not null)
+            {
+                File.WriteAllText(path, original);
+                File.SetUnixFileMode(path, mode);
+            }
+            var plan = new ConfigPlan("pi", ConfigScope.Global, path, "{\"private-control\":\"updated\"}", original, []);
+            PiConfigFileWriter.Write(plan, _ =>
+            {
+                var temporary = Assert.Single(Directory.GetFiles(directory.FullName, "settings.json.tmp-*"));
+                if (!OperatingSystem.IsWindows()) Assert.Equal(mode, File.GetUnixFileMode(temporary));
+            });
+            Assert.Equal(mode, File.GetUnixFileMode(path));
+            if (existed) Assert.Equal(mode, File.GetUnixFileMode(path + ".bak"));
+        }
+        finally { directory.Delete(recursive: true); }
     }
 }
