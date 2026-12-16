@@ -61,32 +61,6 @@ public sealed class PiDefaultConfigTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Concurrent_settings_changes_are_preserved_and_roll_back_the_extension(bool existed)
-    {
-        var directory = Directory.CreateTempSubdirectory("pi-config-concurrent-");
-        try
-        {
-            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
-            var settingsPath = Path.Combine(directory.FullName, "settings.json");
-            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
-            File.WriteAllText(extension, originalExtension);
-            var original = existed ? "{\"theme\":\"dark\"}" : null;
-            if (original is not null) File.WriteAllText(settingsPath, original);
-            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
-                settingsPath, original, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
-            const string concurrent = "{\"theme\":\"user-saved-while-discovery-pending\"}";
-            File.WriteAllText(settingsPath, concurrent);
-            Assert.Throws<ClientConfigException>(() => new PiConfigurator().Apply(plan));
-            Assert.Equal(concurrent, File.ReadAllText(settingsPath));
-            Assert.Equal(originalExtension, File.ReadAllText(extension));
-            Assert.False(File.Exists(settingsPath + ".bak"));
-        }
-        finally { directory.Delete(recursive: true); }
-    }
-
-    [Theory]
     [InlineData("http://localhost:9000/openai", "openai-responses")]
     [InlineData("http://localhost:8765/other", "openai-responses")]
     [InlineData("http://localhost:8765/openai", "custom-api")]
@@ -100,59 +74,6 @@ public sealed class PiDefaultConfigTests
               ["compat"] = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false } }),
         } } }.ToJsonString();
         Assert.Throws<ClientConfigException>(() => PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original));
-    }
-
-    [Fact]
-    public void Settings_write_failure_restores_the_original_extension()
-    {
-        var directory = Directory.CreateTempSubdirectory("pi-config-rollback-");
-        try
-        {
-            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
-            const string original = "// Managed by copilot-bridge config pi\n// prior\n";
-            File.WriteAllText(extension, original);
-            var blocked = Path.Combine(directory.FullName, "blocked-parent");
-            File.WriteAllText(blocked, "This file prevents a settings directory from being created.");
-            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, original,
-                Path.Combine(blocked, "settings.json"), null, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
-            Assert.ThrowsAny<IOException>(() => new PiConfigurator().Apply(plan));
-            Assert.Equal(original, File.ReadAllText(extension));
-        }
-        finally { directory.Delete(recursive: true); }
-    }
-
-    [Fact]
-    public void A_rollback_failure_does_not_skip_other_files_or_hide_the_original_write_error()
-    {
-        var directory = Directory.CreateTempSubdirectory("pi-rollback-errors-");
-        try
-        {
-            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
-            var settingsPath = Path.Combine(directory.FullName, "settings.json");
-            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
-            const string originalSettings = "{\"theme\":\"dark\"}";
-            File.WriteAllText(extension, originalExtension);
-            File.WriteAllText(settingsPath, originalSettings);
-            var blocked = Path.Combine(directory.FullName, "blocked-parent");
-            File.WriteAllText(blocked, "not a directory");
-            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
-                settingsPath, originalSettings, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
-            plan = plan with { Companion = plan.Companion! with
-            {
-                Companion = new ConfigPlan("pi", ConfigScope.Global, Path.Combine(blocked, "models.json"), "{}", null, []),
-            } };
-            var configurator = new PiConfigurator(rollbackFile: (written, backup) =>
-            {
-                if (written.TargetPath == settingsPath) throw new IOException("Simulated settings restore failure.");
-                File.Copy(backup!, written.TargetPath, overwrite: true);
-            });
-            var error = Assert.Throws<AggregateException>(() => configurator.Apply(plan));
-            Assert.Equal(2, error.InnerExceptions.Count);
-            Assert.IsAssignableFrom<IOException>(error.InnerExceptions[0]);
-            Assert.Equal("Simulated settings restore failure.", error.InnerExceptions[1].Message);
-            Assert.Equal(originalExtension, File.ReadAllText(extension));
-        }
-        finally { directory.Delete(recursive: true); }
     }
 
     private static ConfigPlan Plan(JsonObject settings, string original, JsonArray? catalog, string? extension = null) =>
@@ -184,35 +105,6 @@ public sealed class PiDefaultConfigTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_save_between_capture_and_publish_wins_without_losing_either_version(bool existed)
-    {
-        var directory = Directory.CreateTempSubdirectory("pi-publish-race-");
-        try
-        {
-            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
-            var settingsPath = Path.Combine(directory.FullName, "settings.json");
-            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
-            var original = existed ? "{\"theme\":\"dark\"}" : null;
-            File.WriteAllText(extension, originalExtension);
-            if (original is not null) File.WriteAllText(settingsPath, original);
-            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
-                settingsPath, original, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
-            const string saved = "{\"theme\":\"saved-after-backup\"}";
-            var configurator = new PiConfigurator(beforePublish: current =>
-            {
-                if (current.TargetPath == settingsPath) File.WriteAllText(settingsPath, saved);
-            });
-            Assert.ThrowsAny<IOException>(() => configurator.Apply(plan));
-            Assert.Equal(saved, File.ReadAllText(settingsPath));
-            Assert.Equal(originalExtension, File.ReadAllText(extension));
-            if (existed) Assert.Equal(original, File.ReadAllText(settingsPath + ".bak"));
-        }
-        finally { directory.Delete(recursive: true); }
-    }
-
-    [Theory]
     [InlineData("claude-sonnet-4.6", "openai-responses", false)]
     [InlineData("gpt-6.3-astra", "openai-responses", true)]
     [InlineData("unverified-model", "openai-responses", false)]
@@ -228,9 +120,28 @@ public sealed class PiDefaultConfigTests
     }
 
     [Theory]
+    [InlineData("claude-sonnet-4.6", false)]
+    [InlineData("claude-sonnet-4-6-20260115", false)]
+    [InlineData("claude-opus-5-5", true)]
+    public void Untouched_Claude_aliases_migrate_using_the_original_normalized_profile_lookup(string id, bool adaptive)
+    {
+        var compatibility = new JsonObject { ["supportsLongCacheRetention"] = false };
+        if (adaptive) compatibility["forceAdaptiveThinking"] = true;
+        var original = new JsonObject { ["providers"] = new JsonObject { ["copilot-bridge"] = new JsonObject
+        {
+            ["name"] = "Copilot Bridge", ["apiKey"] = "copilot-bridge-local", ["baseUrl"] = "http://localhost:8765/openai",
+            ["models"] = new JsonArray(new JsonObject { ["id"] = id, ["api"] = "anthropic-messages",
+                ["baseUrl"] = "http://localhost:8765/claude", ["compat"] = compatibility }),
+        } } }.ToJsonString();
+        var plan = PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original);
+        Assert.NotNull(plan);
+        Assert.Null(JsonNode.Parse(plan.NewContent)!["providers"]!["copilot-bridge"]);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Unix_configuration_is_private_before_publication_and_keeps_restrictive_permissions(bool existed)
+    public void Unix_configuration_uses_private_permissions(bool existed)
     {
         if (OperatingSystem.IsWindows()) return;
         var directory = Directory.CreateTempSubdirectory("pi-private-config-");
@@ -245,11 +156,7 @@ public sealed class PiDefaultConfigTests
                 File.SetUnixFileMode(path, mode);
             }
             var plan = new ConfigPlan("pi", ConfigScope.Global, path, "{\"private-control\":\"updated\"}", original, []);
-            PiConfigFileWriter.Write(plan, _ =>
-            {
-                var temporary = Assert.Single(Directory.GetFiles(directory.FullName, "settings.json.tmp-*"));
-                if (!OperatingSystem.IsWindows()) Assert.Equal(mode, File.GetUnixFileMode(temporary));
-            });
+            ConfigFileWriter.Write(plan, privateUnixFiles: true);
             Assert.Equal(mode, File.GetUnixFileMode(path));
             if (existed) Assert.Equal(mode, File.GetUnixFileMode(path + ".bak"));
         }

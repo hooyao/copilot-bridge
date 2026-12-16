@@ -436,7 +436,7 @@ The new commands SHALL preserve unrelated client settings, preview their connect
 
 The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL install a managed `extensions/copilot-bridge.ts` in Pi's agent directory, located via `PI_CODING_AGENT_DIR` or the default user agent directory. The extension SHALL register a native `copilot-bridge` provider with explicit local authentication and load its in-memory catalog from the running bridge at startup and on Pi model refresh. Stored Pi credentials SHALL NOT hide the provider or replace its nonsecret local placeholder.
 
-Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and a selectable `defaultModel` in `settings.json`, preserving a compatible previous model ID and choosing a live catalog ID otherwise. It SHALL preserve unrelated settings, credentials and providers. Recognizable obsolete managed bridge entries in `models.json` SHALL be backed up and removed; custom conflicting entries SHALL fail safely. Multi-file writes SHALL restore earlier files if a later write fails.
+Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and a selectable `defaultModel` in `settings.json`, preserving a compatible previous model ID and choosing a live catalog ID otherwise. It SHALL preserve unrelated settings, credentials and providers. Recognizable obsolete managed bridge entries in `models.json` SHALL be backed up and removed; custom conflicting entries SHALL fail safely. Files SHALL use ordinary backups and atomic replacement through the standard configuration writer.
 
 #### Scenario: Another provider was the saved default
 
@@ -452,18 +452,10 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **AND** the operator can complete setup by starting the signed-in bridge and repeating configuration
 - **AND** an existing bridge default is retained when discovery is unavailable, without claiming verified success
 
-#### Scenario: Pi saves configuration while discovery is pending
-
-- **WHEN** a target file changes or is created after configuration planning
-- **THEN** applying the plan aborts before overwriting that file
-- **AND** earlier writes are rolled back without replacing subsequent user edits
-- **AND** the actual version captured for replacement is validated and a save before publication is preserved
-- **AND** `models.json` is revalidated even when no migration or other file changes were planned
-
 #### Scenario: Unix configuration preserves private data permissions
 
 - **WHEN** configuration writes files that can contain preserved private settings or provider keys
-- **THEN** temporary files are private from creation and existing Unix permissions are preserved on publication and backup
+- **THEN** temporary files are private from creation and Pi configuration files and backups use private Unix permissions
 
 #### Scenario: Copilot exposes hidden aliases
 

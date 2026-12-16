@@ -413,8 +413,9 @@ use its full ID, for example `pi --model copilot-bridge/gpt-6.3-astra`.
 and removed so they cannot add stale picker rows; unrelated providers and settings
 are preserved. A custom conflicting bridge entry is reported without overwriting it.
 Use `--dry-run` to
-preview the installation and `--port` to match a custom listener. Restart Pi or
-run `/reload` after installation. Keep extension discovery enabled.
+preview the installation and `--port` to match a custom listener. Start a new Pi
+session after configuration to use the saved default. In an existing session,
+run `/reload` to load the provider. Keep extension discovery enabled.
 
 Default selection uses the running bridge's catalog, or the same authenticated
 catalog through the bridge's auth facade when its listener is offline. If neither
@@ -428,6 +429,8 @@ The extension fetches `GET /pi/models` from the running bridge at startup and
 when Pi refreshes the picker. If a refresh fails, the picker retains the last
 successful list for this session. Inference requires a running bridge. Reopen
 `/model` after changing accounts or starting a previously offline bridge.
+Reselect the model after account or capability changes so the active session uses
+the updated limits and reasoning choices.
 If the list is empty, check that the running bridge includes this endpoint,
 is signed in, and matches the port shown by `copilot-bridge config status`.
 

@@ -13,9 +13,7 @@ using OptionsFactory = Microsoft.Extensions.Options.Options;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
-internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
-    Action<ConfigPlan, string?>? rollbackFile = null,
-    Action<ConfigPlan>? beforePublish = null) : IClientConfigurator
+internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientConfigurator
 {
     private const string Marker = "// Managed by copilot-bridge config pi";
     private static readonly JsonSerializerOptions WriteOptions = new(JsonContext.Default.Options) { WriteIndented = true };
@@ -41,7 +39,6 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
         {
             Companion = plan.Companion! with { Companion = migration },
             Summary = migration is null ? plan.Summary : [.. plan.Summary, .. migration.Summary],
-            ReadGuards = migration is null ? [(modelsPath, originalModels)] : null,
         };
     }
 
@@ -71,52 +68,10 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
 
     public string? Apply(ConfigPlan plan)
     {
-        var applied = new List<(ConfigPlan Plan, string? Backup)>();
         string? backup = null;
-        try
-        {
-            ValidateReadGuards(plan);
-            for (ConfigPlan? current = plan; current is not null; current = current.Companion)
-            {
-                var existing = File.Exists(current.TargetPath) ? File.ReadAllText(current.TargetPath) : null;
-                if (!string.Equals(existing, current.OriginalContent, StringComparison.Ordinal))
-                    throw new ClientConfigException($"Pi configuration changed while planning: {current.TargetPath}. Rerun config pi.");
-                var previous = PiConfigFileWriter.Write(current, beforePublish);
-                if (current.HasContentChanges) applied.Add((current, previous));
-                backup = previous ?? backup;
-            }
-            ValidateReadGuards(plan);
-            return backup;
-        }
-        catch (Exception failure)
-        {
-            var rollbackErrors = new List<Exception>();
-            foreach (var (written, previous) in applied.AsEnumerable().Reverse())
-            {
-                try
-                {
-                    if (!File.Exists(written.TargetPath) || File.ReadAllText(written.TargetPath) != written.NewContent) continue;
-                    if (rollbackFile is not null) rollbackFile(written, previous);
-                    else PiConfigFileWriter.Restore(written, previous);
-                }
-                catch (Exception restoreFailure) { rollbackErrors.Add(restoreFailure); }
-            }
-            if (rollbackErrors.Count > 0)
-                throw new AggregateException("Pi configuration failed and some files could not be restored. Check the preserved backups.",
-                    [failure, .. rollbackErrors]);
-            throw;
-        }
-    }
-
-    private static void ValidateReadGuards(ConfigPlan plan)
-    {
-        if (plan.ReadGuards is not { } guards) return;
-        foreach (var (path, expected) in guards)
-        {
-            var actual = File.Exists(path) ? File.ReadAllText(path) : null;
-            if (!string.Equals(actual, expected, StringComparison.Ordinal))
-                throw new ClientConfigException($"Pi configuration changed while planning: {path}. Rerun config pi.");
-        }
+        for (ConfigPlan? current = plan; current is not null; current = current.Companion)
+            backup = ConfigFileWriter.Write(current, privateUnixFiles: true) ?? backup;
+        return backup;
     }
 
     public ConfigState Read(BridgeConnection connection, ConfigScope scope)
@@ -225,6 +180,8 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
     {
         string expectedApi;
         JsonObject expected;
+        var target = new CopilotModelRegistry().Resolve(id);
+        var messages = new ModelProfileCatalog();
         if (GeminiModels.IsKnown(id))
         {
             expectedApi = "google-generative-ai";
@@ -244,11 +201,12 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
             expectedApi = "openai-responses";
             expected = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
         }
-        else if (new ModelProfileCatalog().Get(id) is { } messages)
+        else if (target?.Vendor == BackendVendor.CopilotAnthropic
+            && (messages.Get(target.ModelId) is not null || messages.GetNearest(target.ModelId, out _, out _) is not null))
         {
             expectedApi = "anthropic-messages";
             expected = new JsonObject { ["supportsLongCacheRetention"] = false };
-            if (messages.Thinking == ThinkingPolicy.AdaptiveOnly) expected["forceAdaptiveThinking"] = true;
+            if (messages.Get(target.ModelId)?.Thinking == ThinkingPolicy.AdaptiveOnly) expected["forceAdaptiveThinking"] = true;
             else if (compatibility is JsonObject { Count: 2 } candidate && candidate["forceAdaptiveThinking"]?.ToString() == "true")
                 expected["forceAdaptiveThinking"] = true;
         }
