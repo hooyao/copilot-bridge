@@ -30,7 +30,7 @@ public sealed class ClientConfigProcessTests
             BridgeBinaryDirectory: Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_NATIVE_BINARY_DIRECTORY")));
         var environment = new Dictionary<string, string?> { ["PI_CODING_AGENT_DIR"] = isolated.Path };
         const string stale = """
-            {"providers":{"copilot-bridge":{"baseUrl":"http://localhost:1/openai","apiKey":"copilot-bridge-local",
+            {"providers":{"copilot-bridge":{"name":"Copilot Bridge","baseUrl":"http://localhost:1/openai","apiKey":"copilot-bridge-local",
             "models":[{"id":"stale-static-model","api":"openai-completions"}]}}}
             """;
         var file = Path.Combine(isolated.Path, "models.json");
@@ -38,7 +38,8 @@ public sealed class ClientConfigProcessTests
         var port = new Uri(bridge.BaseUrl).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var config = await RunCliAsync(bridge.BridgeExecutable, ["config", "pi", "--port", port], environment);
         Assert.True(config.ExitCode == 0, config.Stderr);
-        Assert.Equal(stale, File.ReadAllText(file));
+        Assert.Null(JsonNode.Parse(File.ReadAllText(file))!["providers"]!["copilot-bridge"]);
+        Assert.Equal(stale, File.ReadAllText(file + ".bak"));
 
         using var http = new HttpClient();
         var catalog = JsonNode.Parse(await http.GetStringAsync(bridge.BaseUrl + "/pi/models"))!;

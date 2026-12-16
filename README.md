@@ -401,13 +401,28 @@ copilot-bridge serve
 In another terminal, run `pi --list-models copilot-bridge` or start `pi` and
 open `/model` directly. Skip Pi's `/login` for Copilot Bridge. The bridge handles
 GitHub authentication and Pi needs no personal API key. Search for `copilot-bridge` and press Enter to select a model.
-Press Ctrl+S in the picker to save a default. To select a listed model directly,
+`config pi` makes Copilot Bridge the default provider for new sessions. It keeps
+your previous model ID when that ID is selectable on this account; otherwise it
+chooses the first live model. Press Ctrl+S in the picker to save a different default.
+To select a listed model directly,
 use its full ID, for example `pi --model copilot-bridge/gpt-6.3-astra`.
 
 `config pi` installs `~/.pi/agent/extensions/copilot-bridge.ts` and respects
-`PI_CODING_AGENT_DIR`. It leaves `models.json` untouched. Use `--dry-run` to
+`PI_CODING_AGENT_DIR`. It updates only `defaultProvider` and `defaultModel` in
+`settings.json`. Obsolete managed bridge entries in `models.json` are backed up
+and removed so they cannot add stale picker rows; unrelated providers and settings
+are preserved. A custom conflicting bridge entry is reported without overwriting it.
+Use `--dry-run` to
 preview the installation and `--port` to match a custom listener. Restart Pi or
 run `/reload` after installation. Keep extension discovery enabled.
+
+Default selection uses the running bridge's catalog, or the same authenticated
+catalog through the bridge's auth facade when its listener is offline. If neither
+can supply a selectable model, configuration still installs the extension and
+provider preference, reports the unresolved default, and exits nonzero. Sign in,
+start the bridge and rerun `config pi` to complete setup. Rerun it if a saved
+default later disappears from the account. Explicit CLI and project overrides
+retain their normal Pi precedence.
 
 The extension fetches `GET /pi/models` from the running bridge at startup and
 when Pi refreshes the picker. If a refresh fails, the picker retains the last
@@ -420,6 +435,9 @@ The picker shows only models enabled for selection by Copilot with a supported
 route and usable token limits. Gemini uses `/gemini/v1beta`, OpenAI Responses
 and Chat Completions use `/openai`, and Anthropic Messages uses `/claude`.
 Pi's Gemini adapter requests automatic tool selection on this provider.
+The provider uses Pi's native local authentication, so an empty or stale saved
+Pi API key cannot hide the models or replace the local placeholder. Refreshes
+publish only after Pi accepts their generation; cancelled refreshes retain the list.
 The displayed dollar cost is zero because Copilot supplies no per-token prices.
 Copilot usage and billing still apply.
 

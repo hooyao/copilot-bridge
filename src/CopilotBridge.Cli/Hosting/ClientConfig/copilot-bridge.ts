@@ -1,8 +1,12 @@
-import type { ExtensionAPI, ExtensionUIContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
+import { lazyStream, type Api, type Model, type Provider } from "@earendil-works/pi-ai";
+import { getApiProvider } from "@earendil-works/pi-ai/compat";
+import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 
 export default async function (pi: ExtensionAPI) {
+  const id = "copilot-bridge";
   const url = "__CATALOG_URL__";
-  const models: ProviderModelConfig[] = [];
+  const localKey = "copilot-bridge-local";
+  let models: Model<Api>[] = [];
   let refreshedAt = 0;
   let warning = "";
   let ui: ExtensionUIContext | undefined;
@@ -14,9 +18,7 @@ export default async function (pi: ExtensionAPI) {
     if (warning && !ui) console.error(warning);
   }
 
-  async function refreshModels({ signal }: { signal: AbortSignal }) {
-    // Pi requests the same catalog several times during startup.
-    if (Date.now() - refreshedAt < 2000) return models;
+  async function fetchModels(signal: AbortSignal): Promise<Model<Api>[]> {
     let status = 0;
     try {
       const response = await fetch(url, {
@@ -27,15 +29,11 @@ export default async function (pi: ExtensionAPI) {
       if (!response.ok) throw new Error("HTTP " + response.status);
       const catalog = await response.json();
       if (!Array.isArray(catalog.models) || catalog.models.some(
-        (model: ProviderModelConfig) => !model.baseUrl || new URL(model.baseUrl).origin !== new URL(url).origin
+        (model: Model<Api>) => !model.id || !model.api || !model.baseUrl ||
+          new URL(model.baseUrl).origin !== new URL(url).origin
       )) throw new Error("Invalid model catalog");
       signal.throwIfAborted();
-      // Pi rebuilds providers from the registered array on refresh. Keep that
-      // snapshot current so a later failed refresh retains the last good list.
-      models.splice(0, models.length, ...catalog.models);
-      refreshedAt = Date.now();
-      report(models.length ? "" : "Copilot Bridge: " + url + " returned no selectable models. Check the bridge account.");
-      return models;
+      return catalog.models.map((model: Model<Api>) => ({ ...model, provider: id }));
     } catch (error) {
       if (!signal.aborted) {
         const hint = status === 404 ? "Update or restart the bridge on this port."
@@ -48,22 +46,59 @@ export default async function (pi: ExtensionAPI) {
     }
   }
 
-  // Seed the synchronous snapshot used for saved defaults and explicit --model.
-  // Keep the provider registered even if the bridge starts after Pi.
+  function publishModels(next: Model<Api>[]) {
+    models = next;
+    refreshedAt = Date.now();
+    report(models.length ? "" : "Copilot Bridge: " + url + " returned no selectable models. Check the bridge account.");
+  }
+
+  // Seed startup selection and --list-models, including saved defaults.
+  // Stay registered when the bridge is offline so /model can retry later.
   try {
-    await refreshModels({ signal: new AbortController().signal });
+    publishModels(await fetchModels(new AbortController().signal));
   } catch {
-    // The warning is reported above. Avoid repeating a slow failed fetch during startup.
+    // Avoid repeating a slow failed fetch during startup; forced refresh retries.
     refreshedAt = Date.now();
   }
-  pi.registerProvider("copilot-bridge", {
-    // Pi also lists key-based providers under /login, even when already configured.
+  const provider: Provider = {
+    id,
     name: "Copilot Bridge (no API key needed)",
     baseUrl: "__OPENAI_URL__",
-    apiKey: "copilot-bridge-local",
-    models,
-    refreshModels,
-  });
+    // The local bridge authenticates to Copilot. Pi's saved key must never hide
+    // this provider or replace its non-secret local placeholder.
+    auth: {
+      apiKey: {
+        name: "Local bridge (no API key required)",
+        login: async () => ({ type: "api_key", key: localKey }),
+        check: async ({ signal }) => {
+          signal.throwIfAborted();
+          return { type: "api_key", source: "local bridge" };
+        },
+        resolve: async ({ signal }) => {
+          signal.throwIfAborted();
+          return { auth: { apiKey: localKey }, source: "local bridge" };
+        },
+      },
+    },
+    getModels: () => models,
+    async refreshModels(context) {
+      if (!context.allowNetwork || (!context.force && Date.now() - refreshedAt < 2000)) return;
+      const next = await fetchModels(context.signal);
+      // Only a current generation may mutate the last successful catalog.
+      await context.publish({ update: () => publishModels(next) });
+    },
+    stream: (model, context, options) => lazyStream(model, async () => {
+      const api = getApiProvider(model.api);
+      if (!api) throw new Error("No API provider registered for api: " + model.api);
+      return api.stream(model, context, options);
+    }, undefined, options?.signal),
+    streamSimple: (model, context, options) => lazyStream(model, async () => {
+      const api = getApiProvider(model.api);
+      if (!api) throw new Error("No API provider registered for api: " + model.api);
+      return api.streamSimple(model, context, options);
+    }, undefined, options?.signal),
+  };
+  pi.registerProvider(provider);
 
   // Pi 1.5 derives VALIDATED from the Gemini ID even with supportsStrictMode=false.
   // Copilot Interactions only supports automatic tool selection.

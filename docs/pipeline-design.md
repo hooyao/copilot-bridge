@@ -1,4 +1,4 @@
-﻿# Bridge Pipeline Design
+# Bridge Pipeline Design
 
 > **Images passthrough:** `POST /v1/images/generations` and `/v1/images/edits`
 > (also `/codex/images/generations` and `/codex/images/edits`) forward the
@@ -88,6 +88,11 @@ full set:
     The extension keeps the list in memory and selects a protocol per model. The model vendor
     does not determine the endpoint. Copilot's Microsoft MAI models use the
     OpenAI Responses format and share the Responses endpoint with OpenAI models.
+    Its native Pi provider owns only nonsecret local authentication and publishes
+    refreshed snapshots through Pi's generation check. Configuration persists a
+    real account-selectable default in Pi settings; stale static bridge catalogs
+    are migrated without changing other providers. No model list is embedded in
+    the extension.
 - Copilot generation surfaces:
   - Copilot Anthropic at `/v1/messages`
   - Copilot OpenAI at `/responses` and `/chat/completions`

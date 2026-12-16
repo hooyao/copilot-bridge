@@ -20,7 +20,8 @@ public sealed class PiConfiguratorTests
         try
         {
             Environment.SetEnvironmentVariable(key, agent.FullName);
-            var configurator = new PiConfigurator();
+            using var http = new HttpClient(new CatalogHandler());
+            var configurator = new PiConfigurator(http);
             var plan = await configurator.PlanAsync(Connection, ConfigScope.Global, default);
             Assert.Empty(agent.GetFileSystemInfos());
             configurator.Apply(plan);
@@ -31,7 +32,7 @@ public sealed class PiConfiguratorTests
             Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
             Assert.True(configurator.Read(new(18766), ConfigScope.Global).Drifted);
             var catalog = Path.Combine(agent.FullName, "models.json");
-            const string original = "unrelated user file";
+            const string original = """{"providers":{"unrelated":{"apiKey":"private-control"}}}""";
             File.WriteAllText(catalog, original);
             Assert.True((await configurator.PlanAsync(Connection, ConfigScope.Global, default)).IsNoOp);
             var update = await configurator.PlanAsync(new(18766), ConfigScope.Global, default);
@@ -173,4 +174,14 @@ public sealed class PiConfiguratorTests
             Supports = new CopilotModelSupports { Vision = true, Streaming = true, ToolCalls = true },
         },
     };
+
+    private sealed class CatalogHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"models\":[{\"id\":\"gpt-6.3-astra\",\"api\":\"openai-responses\",\"baseUrl\":\""
+                    + request.RequestUri!.GetLeftPart(UriPartial.Authority) + "/openai\"}]}"),
+            });
+    }
 }

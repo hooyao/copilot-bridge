@@ -70,13 +70,14 @@ internal static class ConfigCommand
 
         if (dryRun)
         {
-            return 0;
+            return plan.CompletionExitCode;
         }
 
         if (plan.IsNoOp)
         {
-            Console.WriteLine("Already up to date; nothing to write.");
-            return 0;
+            Console.WriteLine(plan.CompletionExitCode == 0 ? "Already up to date; nothing to write."
+                : "Files are up to date; complete the follow-up shown above.");
+            return plan.CompletionExitCode;
         }
 
         try
@@ -87,7 +88,7 @@ internal static class ConfigCommand
             {
                 Console.WriteLine($"Backup: {backup}");
             }
-            return 0;
+            return plan.CompletionExitCode;
         }
         catch (Exception ex)
         {

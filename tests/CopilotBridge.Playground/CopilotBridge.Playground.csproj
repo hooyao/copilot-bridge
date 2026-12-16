@@ -43,4 +43,7 @@
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="ApiContract\PiProviderContract.mjs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

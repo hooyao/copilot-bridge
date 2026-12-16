@@ -434,7 +434,22 @@ The new commands SHALL preserve unrelated client settings, preview their connect
 
 ### Requirement: Pi provider and model selection
 
-The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL install a managed `extensions/copilot-bridge.ts` in Pi's agent directory, located via `PI_CODING_AGENT_DIR` or the default user agent directory. It SHALL leave `models.json` untouched. The extension SHALL register the `copilot-bridge` provider and load its in-memory catalog from the running bridge at startup and on Pi model refresh.
+The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL install a managed `extensions/copilot-bridge.ts` in Pi's agent directory, located via `PI_CODING_AGENT_DIR` or the default user agent directory. The extension SHALL register a native `copilot-bridge` provider with explicit local authentication and load its in-memory catalog from the running bridge at startup and on Pi model refresh. Stored Pi credentials SHALL NOT hide the provider or replace its nonsecret local placeholder.
+
+Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and a selectable `defaultModel` in `settings.json`, preserving a compatible previous model ID and choosing a live catalog ID otherwise. It SHALL preserve unrelated settings, credentials and providers. Recognizable obsolete managed bridge entries in `models.json` SHALL be backed up and removed; custom conflicting entries SHALL fail safely. Multi-file writes SHALL restore earlier files if a later write fails.
+
+#### Scenario: Another provider was the saved default
+
+- **WHEN** configuration succeeds and a new Pi session starts without explicit model or provider overrides
+- **THEN** Pi selects the saved Copilot Bridge model, including with an empty saved Pi key
+- **AND** an incompatible stale model ID is replaced using live discovery
+
+#### Scenario: Configuration has no usable catalog
+
+- **WHEN** neither the listener nor the authenticated bridge facade supplies selectable models
+- **THEN** configuration installs the extension and provider preference without inventing a model
+- **AND** reports that default selection is incomplete and returns a nonzero exit code
+- **AND** the operator can complete setup by starting the signed-in bridge and repeating configuration
 
 #### Scenario: Copilot exposes hidden aliases
 
@@ -470,6 +485,7 @@ The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL install
 - **WHEN** a later catalog refresh fails
 - **THEN** Pi retains the last successful list for the current session and reports the refresh failure
 - **AND** a successful empty response clears the previous list
+- **AND** cancelled or superseded refresh publications cannot mutate the retained list
 
 #### Scenario: Pi uses a home-relative agent directory
 
