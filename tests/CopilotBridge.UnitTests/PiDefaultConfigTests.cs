@@ -120,6 +120,40 @@ public sealed class PiDefaultConfigTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void A_rollback_failure_does_not_skip_other_files_or_hide_the_original_write_error()
+    {
+        var directory = Directory.CreateTempSubdirectory("pi-rollback-errors-");
+        try
+        {
+            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
+            var settingsPath = Path.Combine(directory.FullName, "settings.json");
+            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
+            const string originalSettings = "{\"theme\":\"dark\"}";
+            File.WriteAllText(extension, originalExtension);
+            File.WriteAllText(settingsPath, originalSettings);
+            var blocked = Path.Combine(directory.FullName, "blocked-parent");
+            File.WriteAllText(blocked, "not a directory");
+            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
+                settingsPath, originalSettings, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
+            plan = plan with { Companion = plan.Companion! with
+            {
+                Companion = new ConfigPlan("pi", ConfigScope.Global, Path.Combine(blocked, "models.json"), "{}", null, []),
+            } };
+            var configurator = new PiConfigurator(rollbackFile: (written, backup) =>
+            {
+                if (written.TargetPath == settingsPath) throw new IOException("Simulated settings restore failure.");
+                File.Copy(backup!, written.TargetPath, overwrite: true);
+            });
+            var error = Assert.Throws<AggregateException>(() => configurator.Apply(plan));
+            Assert.Equal(2, error.InnerExceptions.Count);
+            Assert.IsAssignableFrom<IOException>(error.InnerExceptions[0]);
+            Assert.Equal("Simulated settings restore failure.", error.InnerExceptions[1].Message);
+            Assert.Equal(originalExtension, File.ReadAllText(extension));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static ConfigPlan Plan(JsonObject settings, string original, JsonArray? catalog, string? extension = null) =>
         PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, "copilot-bridge.ts", extension, "settings.json", original, settings, catalog);
 

@@ -11,7 +11,8 @@ using OptionsFactory = Microsoft.Extensions.Options.Options;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
-internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientConfigurator
+internal sealed class PiConfigurator(HttpClient? catalogHttp = null,
+    Action<ConfigPlan, string?>? rollbackFile = null) : IClientConfigurator
 {
     private const string Marker = "// Managed by copilot-bridge config pi";
     private static readonly JsonSerializerOptions WriteOptions = new(JsonContext.Default.Options) { WriteIndented = true };
@@ -81,14 +82,23 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
             }
             return backup;
         }
-        catch
+        catch (Exception failure)
         {
+            var rollbackErrors = new List<Exception>();
             foreach (var (written, previous) in applied.AsEnumerable().Reverse())
             {
-                if (!File.Exists(written.TargetPath) || File.ReadAllText(written.TargetPath) != written.NewContent) continue;
-                if (previous is not null) File.Move(previous, written.TargetPath, overwrite: true);
-                else File.Delete(written.TargetPath);
+                try
+                {
+                    if (!File.Exists(written.TargetPath) || File.ReadAllText(written.TargetPath) != written.NewContent) continue;
+                    if (rollbackFile is not null) rollbackFile(written, previous);
+                    else if (previous is not null) File.Move(previous, written.TargetPath, overwrite: true);
+                    else File.Delete(written.TargetPath);
+                }
+                catch (Exception restoreFailure) { rollbackErrors.Add(restoreFailure); }
             }
+            if (rollbackErrors.Count > 0)
+                throw new AggregateException("Pi configuration failed and some files could not be restored. Check the preserved backups.",
+                    [failure, .. rollbackErrors]);
             throw;
         }
     }
