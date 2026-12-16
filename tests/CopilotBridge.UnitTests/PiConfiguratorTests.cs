@@ -30,6 +30,13 @@ public sealed class PiConfiguratorTests
             Assert.Contains("http://localhost:18765/pi/models", extension);
             Assert.Contains("refreshModels", extension);
             Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
+            var preferencePath = Path.Combine(agent.FullName, "settings.json");
+            var configuredPreference = File.ReadAllText(preferencePath);
+            File.WriteAllText(preferencePath, """{"defaultProvider":"user-choice","defaultModel":"user-model"}""");
+            var changedDefault = configurator.Read(Connection, ConfigScope.Global);
+            Assert.False(changedDefault.Drifted);
+            Assert.Contains("Saved default: user-choice/user-model", changedDefault.Details);
+            File.WriteAllText(preferencePath, configuredPreference);
             File.WriteAllText(plan.TargetPath, extension.ReplaceLineEndings("\r\n"));
             Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
             Assert.NotNull(await configurator.PlanAsync(Connection, ConfigScope.Global, default));

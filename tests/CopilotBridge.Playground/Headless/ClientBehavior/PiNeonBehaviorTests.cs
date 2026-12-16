@@ -137,6 +137,15 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         {
             var catalog = await discovery.GetStringAsync(bridge.BaseUrl + "/pi/models");
             await File.WriteAllTextAsync(Path.Combine(bridge.TraceDir, "pi-models.json"), catalog);
+            if (emptySavedKey)
+            {
+                var settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(agent.Path, "settings.json")))!;
+                model = settings["defaultModel"]!.GetValue<string>();
+                var selected = JsonNode.Parse(catalog)!["models"]!.AsArray()
+                    .Single(row => row!["id"]!.GetValue<string>() == model)!;
+                route = new Uri(selected["baseUrl"]!.GetValue<string>()).AbsolutePath;
+                effort = "client-default";
+            }
         }
         using (var http = new HttpClient())
         using (var retired = await http.PostAsync(bridge.BaseUrl + "/pi/v1/chat/completions", null))

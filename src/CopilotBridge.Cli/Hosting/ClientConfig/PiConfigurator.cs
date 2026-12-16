@@ -46,10 +46,12 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         var ids = catalog?.Select(row => row?["id"]?.GetValue<string>()).Where(id => !string.IsNullOrWhiteSpace(id))
             .Cast<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() ?? [];
         var previous = settings["defaultModel"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        var retainUnverified = catalog is null && settings["defaultProvider"]?.ToString() == "copilot-bridge"
+            && !string.IsNullOrWhiteSpace(previous);
         var selected = ids.Contains(previous, StringComparer.Ordinal) ? previous : ids.FirstOrDefault();
         settings["defaultProvider"] = "copilot-bridge";
         if (selected is not null) settings["defaultModel"] = selected;
-        else settings.Remove("defaultModel");
+        else if (!retainUnverified) settings.Remove("defaultModel");
         var updated = settings.ToJsonString(WriteOptions) + "\n";
         if (originalSettings is not null && JsonNode.DeepEquals(settings, ParseSettings(originalSettings))) updated = originalSettings;
         var companion = new ConfigPlan("pi", scope, settingsPath, updated, originalSettings, []);
@@ -70,6 +72,9 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         {
             for (ConfigPlan? current = plan; current is not null; current = current.Companion)
             {
+                var existing = File.Exists(current.TargetPath) ? File.ReadAllText(current.TargetPath) : null;
+                if (!string.Equals(existing, current.OriginalContent, StringComparison.Ordinal))
+                    throw new ClientConfigException($"Pi configuration changed while planning: {current.TargetPath}. Rerun config pi.");
                 var previous = ConfigFileWriter.Write(current);
                 if (current.HasContentChanges) applied.Add((current, previous));
                 backup = previous ?? backup;
@@ -80,7 +85,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         {
             foreach (var (written, previous) in applied.AsEnumerable().Reverse())
             {
-                if (File.ReadAllText(written.TargetPath) != written.NewContent) continue;
+                if (!File.Exists(written.TargetPath) || File.ReadAllText(written.TargetPath) != written.NewContent) continue;
                 if (previous is not null) File.Move(previous, written.TargetPath, overwrite: true);
                 else File.Delete(written.TargetPath);
             }
@@ -98,14 +103,13 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         var settings = ParseSettings(File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null);
         var drift = new List<string>();
         if (managed && !current) drift.Add("Run config pi to update the provider extension or port.");
-        if (settings["defaultProvider"]?.ToString() != "copilot-bridge" || string.IsNullOrWhiteSpace(settings["defaultModel"]?.ToString()))
-            drift.Add("The default bridge model is not configured. Start the bridge and rerun config pi.");
         var modelsPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "models.json");
         if (File.Exists(modelsPath) && MigrateStaticModels(scope, modelsPath, File.ReadAllText(modelsPath)) is not null)
             drift.Add("An obsolete static bridge catalog still overrides model discovery. Rerun config pi.");
         return new ConfigState(ClientId, scope, path, content is not null, managed,
             current ? connection.PiModelsUrl : null, connection.PiModelsUrl,
-            ["Provider: Copilot Bridge (dynamic catalog)"], drift);
+            ["Provider: Copilot Bridge (dynamic catalog)",
+             $"Saved default: {settings["defaultProvider"] ?? "(unset)"}/{settings["defaultModel"] ?? "(unset)"}"], drift);
     }
 
     internal static string Extension(BridgeConnection connection)
@@ -149,8 +153,9 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
                 && url.Scheme == "http" && url.IsLoopback && url.UserInfo.Length == 0
                 && url.Query.Length == 0 && url.Fragment.Length == 0
                 && entry["models"] is JsonArray models
-                && models.All(row => row is JsonObject model && model.All(field => field.Key is "id" or "name" or "api"
-                    or "baseUrl" or "reasoning" or "input" or "contextWindow" or "maxTokens" or "compat" or "thinkingLevelMap"))
+                && models.All(row => IsGeneratedModel(row, url, id == "copilot-bridge-neon"))
+                && (id != "copilot-bridge" || !entry.ContainsKey("api"))
+                && (id != "copilot-bridge-neon" || entry["api"]?.ToString() == "openai-completions")
                 && (id == "copilot-bridge" && url.AbsolutePath is "/openai" or "/codex"
                     || id == "copilot-bridge-neon" && url.AbsolutePath == "/pi/v1"
                     && models is { Count: 1 } && models[0]?["id"]?.ToString() == "gemini-4-neon");
@@ -165,6 +170,27 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         }
         return changed ? new ConfigPlan("pi", scope, path, root.ToJsonString(WriteOptions) + "\n", original,
             ["Remove obsolete managed static bridge models; preserve unrelated providers."]) : null;
+    }
+
+    private static bool IsGeneratedModel(JsonNode? row, Uri providerUrl, bool legacy)
+    {
+        if (row is not JsonObject model || model.Any(field => field.Key is not ("id" or "name" or "api"
+            or "baseUrl" or "reasoning" or "input" or "contextWindow" or "maxTokens" or "compat" or "thinkingLevelMap")))
+            return false;
+        var api = model["api"]?.ToString();
+        if (legacy && model["id"]?.ToString() == "gemini-4-neon")
+            return (api is null or "openai-completions")
+                && (!model.ContainsKey("baseUrl") || model["baseUrl"]?.ToString() == providerUrl.AbsoluteUri);
+        var path = api switch
+        {
+            "openai-responses" or "openai-completions" => providerUrl.AbsolutePath,
+            "anthropic-messages" => "/claude",
+            "google-generative-ai" => "/gemini/v1beta",
+            _ => null,
+        };
+        return path is not null && Uri.TryCreate(model["baseUrl"]?.ToString(), UriKind.Absolute, out var url)
+            && url.GetLeftPart(UriPartial.Authority) == providerUrl.GetLeftPart(UriPartial.Authority)
+            && url.AbsolutePath == path && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0;
     }
 
     private async Task<JsonArray?> DiscoverAsync(BridgeConnection connection, CancellationToken ct)

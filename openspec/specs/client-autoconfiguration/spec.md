@@ -450,6 +450,13 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **THEN** configuration installs the extension and provider preference without inventing a model
 - **AND** reports that default selection is incomplete and returns a nonzero exit code
 - **AND** the operator can complete setup by starting the signed-in bridge and repeating configuration
+- **AND** an existing bridge default is retained when discovery is unavailable, without claiming verified success
+
+#### Scenario: Pi saves configuration while discovery is pending
+
+- **WHEN** a target file changes or is created after configuration planning
+- **THEN** applying the plan aborts before overwriting that file
+- **AND** earlier writes are rolled back without replacing subsequent user edits
 
 #### Scenario: Copilot exposes hidden aliases
 

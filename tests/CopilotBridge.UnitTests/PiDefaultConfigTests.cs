@@ -52,6 +52,56 @@ public sealed class PiDefaultConfigTests
     }
 
     [Fact]
+    public void An_unavailable_catalog_preserves_a_previous_bridge_model_without_claiming_verified_success()
+    {
+        var settings = JsonNode.Parse("""{"defaultProvider":"copilot-bridge","defaultModel":"previous-model"}""")!.AsObject();
+        var plan = Plan(settings, settings.ToJsonString(), null);
+        Assert.Equal(1, plan.CompletionExitCode);
+        Assert.Equal("previous-model", JsonNode.Parse(plan.Companion!.NewContent)!["defaultModel"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Concurrent_settings_changes_are_preserved_and_roll_back_the_extension(bool existed)
+    {
+        var directory = Directory.CreateTempSubdirectory("pi-config-concurrent-");
+        try
+        {
+            var extension = Path.Combine(directory.FullName, "copilot-bridge.ts");
+            var settingsPath = Path.Combine(directory.FullName, "settings.json");
+            const string originalExtension = "// Managed by copilot-bridge config pi\n// prior\n";
+            File.WriteAllText(extension, originalExtension);
+            var original = existed ? "{\"theme\":\"dark\"}" : null;
+            if (original is not null) File.WriteAllText(settingsPath, original);
+            var plan = PiConfigurator.BuildPlan(new(18765), ConfigScope.Global, extension, originalExtension,
+                settingsPath, original, new JsonObject(), new JsonArray(new JsonObject { ["id"] = "live" }));
+            const string concurrent = "{\"theme\":\"user-saved-while-discovery-pending\"}";
+            File.WriteAllText(settingsPath, concurrent);
+            Assert.Throws<ClientConfigException>(() => new PiConfigurator().Apply(plan));
+            Assert.Equal(concurrent, File.ReadAllText(settingsPath));
+            Assert.Equal(originalExtension, File.ReadAllText(extension));
+            Assert.False(File.Exists(settingsPath + ".bak"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("http://localhost:9000/openai", "openai-responses")]
+    [InlineData("http://localhost:8765/other", "openai-responses")]
+    [InlineData("http://localhost:8765/openai", "custom-api")]
+    public void Customized_static_model_routes_are_never_deleted(string url, string api)
+    {
+        var original = new JsonObject { ["providers"] = new JsonObject { ["copilot-bridge"] = new JsonObject
+        {
+            ["name"] = "Copilot Bridge", ["apiKey"] = "copilot-bridge-local",
+            ["baseUrl"] = "http://localhost:8765/openai", ["models"] = new JsonArray(new JsonObject
+            { ["id"] = "user-model", ["api"] = api, ["baseUrl"] = url }),
+        } } }.ToJsonString();
+        Assert.Throws<ClientConfigException>(() => PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original));
+    }
+
+    [Fact]
     public void Settings_write_failure_restores_the_original_extension()
     {
         var directory = Directory.CreateTempSubdirectory("pi-config-rollback-");
@@ -78,7 +128,7 @@ public sealed class PiDefaultConfigTests
     {
         const string original = """
             {"$schema":"keep","providers":{"copilot-bridge":{"name":"Copilot Bridge","apiKey":"copilot-bridge-local",
-            "baseUrl":"http://localhost:8765/openai","models":[{"id":"stale"}]},
+            "baseUrl":"http://localhost:8765/openai","models":[{"id":"stale","api":"openai-responses","baseUrl":"http://localhost:8765/openai"}]},
             "other":{"apiKey":"private-control","models":[{"id":"user-model"}]}}}
             """;
         var plan = PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", original)!;
