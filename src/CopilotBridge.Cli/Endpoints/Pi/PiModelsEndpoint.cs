@@ -25,19 +25,22 @@ internal static class PiModelsEndpoint
         var response = context.Response;
         response.Headers.CacheControl = "no-store";
         response.ContentType = "application/json";
-        JsonObject result;
+        CopilotModelsResponse catalog;
         try
         {
-            var catalog = await copilot.GetModelsAsync(ct);
-            // Use the listener port, never the request's Host header.
-            var connection = new BridgeConnection(context.Connection.LocalPort);
-            result = new JsonObject { ["models"] = BuildModels(connection, catalog.Data) };
+            catalog = await copilot.GetModelsAsync(ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            result = new JsonObject { ["error"] = "Copilot model discovery is unavailable." };
+            var error = new JsonObject { ["error"] = "Copilot model discovery is unavailable." };
+            await JsonSerializer.SerializeAsync(response.Body, error, JsonContext.Default.JsonObject, ct);
+            return;
         }
+        // Projection failures should reach the host's normal exception logging.
+        // Use the listener port, never the request's Host header.
+        var connection = new BridgeConnection(context.Connection.LocalPort);
+        var result = new JsonObject { ["models"] = BuildModels(connection, catalog.Data) };
         await JsonSerializer.SerializeAsync(response.Body, result, JsonContext.Default.JsonObject, ct);
     }
 

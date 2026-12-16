@@ -23,7 +23,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         var path = ConfigPath();
         var original = File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
         if (original is not null && !IsManaged(original))
-            throw new ClientConfigException($"An unmanaged Pi extension already exists at {path}.");
+            throw new ClientConfigException($"An unmanaged Pi extension already exists at {path}. Move or rename that file, then rerun config pi.");
 
         var settingsPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path))!, "settings.json");
         var originalSettings = File.Exists(settingsPath) ? await File.ReadAllTextAsync(settingsPath, ct) : null;
@@ -93,7 +93,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         var path = ConfigPath();
         var content = File.Exists(path) ? File.ReadAllText(path) : null;
         var managed = content is not null && IsManaged(content);
-        var current = content == Extension(connection);
+        var current = content?.ReplaceLineEndings("\n") == Extension(connection);
         var settingsPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path))!, "settings.json");
         var settings = ParseSettings(File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null);
         var drift = new List<string>();

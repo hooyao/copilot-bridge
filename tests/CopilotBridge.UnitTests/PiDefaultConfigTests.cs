@@ -89,5 +89,11 @@ public sealed class PiDefaultConfigTests
         Assert.Null(PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", plan.NewContent));
         Assert.Throws<ClientConfigException>(() => PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json",
             original.Replace("copilot-bridge-local", "custom-user-key")));
+        const string legacy = """
+            {"providers":{"copilot-bridge-neon":{"baseUrl":"http://localhost:8765/pi/v1",
+            "apiKey":"copilot-bridge-local","api":"openai-completions","models":[{"id":"gemini-4-neon"}]}}}
+            """;
+        var migrated = PiConfigurator.MigrateStaticModels(ConfigScope.Global, "models.json", legacy)!;
+        Assert.Null(JsonNode.Parse(migrated.NewContent)!["providers"]!["copilot-bridge-neon"]);
     }
 }

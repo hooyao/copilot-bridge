@@ -30,6 +30,10 @@ public sealed class PiConfiguratorTests
             Assert.Contains("http://localhost:18765/pi/models", extension);
             Assert.Contains("refreshModels", extension);
             Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
+            File.WriteAllText(plan.TargetPath, extension.ReplaceLineEndings("\r\n"));
+            Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
+            Assert.NotNull(await configurator.PlanAsync(Connection, ConfigScope.Global, default));
+            File.WriteAllText(plan.TargetPath, extension);
             Assert.True(configurator.Read(new(18766), ConfigScope.Global).Drifted);
             var catalog = Path.Combine(agent.FullName, "models.json");
             const string original = """{"providers":{"unrelated":{"apiKey":"private-control"}}}""";
