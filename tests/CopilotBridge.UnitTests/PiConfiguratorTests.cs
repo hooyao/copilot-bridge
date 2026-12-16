@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
+using CopilotBridge.Cli.Endpoints.Pi;
 using CopilotBridge.Cli.Hosting.ClientConfig;
 using CopilotBridge.Cli.Models.Copilot;
-using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace CopilotBridge.UnitTests;
@@ -10,6 +10,59 @@ namespace CopilotBridge.UnitTests;
 public sealed class PiConfiguratorTests
 {
     private static readonly BridgeConnection Connection = new(18765);
+
+    [Fact]
+    public async Task Fresh_install_registers_a_live_provider_without_writing_a_catalog()
+    {
+        const string key = "PI_CODING_AGENT_DIR";
+        var old = Environment.GetEnvironmentVariable(key);
+        var agent = Directory.CreateTempSubdirectory("pi-agent-");
+        try
+        {
+            Environment.SetEnvironmentVariable(key, agent.FullName);
+            using var http = new HttpClient(new CatalogHandler());
+            var configurator = new PiConfigurator(http);
+            var plan = await configurator.PlanAsync(Connection, ConfigScope.Global, default);
+            Assert.Empty(agent.GetFileSystemInfos());
+            configurator.Apply(plan);
+            Assert.False(File.Exists(Path.Combine(agent.FullName, "models.json")));
+            var extension = File.ReadAllText(Path.Combine(agent.FullName, "extensions", "copilot-bridge.ts"));
+            Assert.Contains("http://localhost:18765/pi/models", extension);
+            Assert.Contains("refreshModels", extension);
+            Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
+            var preferencePath = Path.Combine(agent.FullName, "settings.json");
+            var configuredPreference = File.ReadAllText(preferencePath);
+            File.WriteAllText(preferencePath, """{"defaultProvider":"user-choice","defaultModel":"user-model"}""");
+            var changedDefault = configurator.Read(Connection, ConfigScope.Global);
+            Assert.False(changedDefault.Drifted);
+            Assert.Contains("Saved default: user-choice/user-model", changedDefault.Details);
+            File.WriteAllText(preferencePath, configuredPreference);
+            File.WriteAllText(plan.TargetPath, extension.ReplaceLineEndings("\r\n"));
+            Assert.False(configurator.Read(Connection, ConfigScope.Global).Drifted);
+            Assert.NotNull(await configurator.PlanAsync(Connection, ConfigScope.Global, default));
+            File.WriteAllText(plan.TargetPath, extension);
+            Assert.True(configurator.Read(new(18766), ConfigScope.Global).Drifted);
+            var catalog = Path.Combine(agent.FullName, "models.json");
+            const string original = """{"providers":{"unrelated":{"apiKey":"private-control"}}}""";
+            File.WriteAllText(catalog, original);
+            Assert.True((await configurator.PlanAsync(Connection, ConfigScope.Global, default)).IsNoOp);
+            var update = await configurator.PlanAsync(new(18766), ConfigScope.Global, default);
+            configurator.Apply(update);
+            Assert.Equal(extension, File.ReadAllText(plan.TargetPath + ".bak"));
+            Assert.Equal(original, File.ReadAllText(catalog));
+            Assert.False(File.Exists(catalog + ".bak"));
+
+            File.WriteAllText(plan.TargetPath, "user extension");
+            await Assert.ThrowsAsync<ClientConfigException>(() =>
+                configurator.PlanAsync(Connection, ConfigScope.Global, default));
+            Assert.Equal("user extension", File.ReadAllText(plan.TargetPath));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, old);
+            agent.Delete(true);
+        }
+    }
 
     [Theory]
     [InlineData("~", "")]
@@ -21,9 +74,9 @@ public sealed class PiConfiguratorTests
         try
         {
             Environment.SetEnvironmentVariable(key, agentDir);
-            var state = new PiConfigurator(new ConfigurationBuilder().Build()).Read(Connection, ConfigScope.Global);
+            var state = new PiConfigurator().Read(Connection, ConfigScope.Global);
             var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            Assert.Equal(Path.GetFullPath(Path.Combine(profile, relative, "models.json")), state.TargetPath);
+            Assert.Equal(Path.GetFullPath(Path.Combine(profile, relative, "extensions", "copilot-bridge.ts")), state.TargetPath);
         }
         finally
         {
@@ -57,27 +110,20 @@ public sealed class PiConfiguratorTests
                 Policy = new CopilotModelPolicy { State = "disabled" },
             },
         };
-        const string original = """{"providers":{"another":{"apiKey":"unrelated-key"}}}""";
-        var plan = Plan(original, discovered);
-        var doc = JsonNode.Parse(plan.NewContent)!;
-        var providers = doc["providers"]!;
-        Assert.Equal("unrelated-key", providers["another"]!["apiKey"]!.GetValue<string>());
-        Assert.DoesNotContain("unrelated-key", string.Join(" ", plan.Summary));
-
-        var catalog = providers["copilot-bridge"]!["models"]!.AsArray();
+        var catalog = PiModelsEndpoint.BuildModels(Connection, discovered);
         Assert.Collection(catalog,
             model => AssertModel(model!, "claude-opus-5.5", "anthropic-messages", "/claude", allowsImage: true),
             model => AssertModel(model!, "claude-sonnet-4.6", "anthropic-messages", "/claude", allowsImage: true),
             model => AssertModel(model!, "gemini-4-neon", "google-generative-ai", "/gemini/v1beta", allowsImage: false),
             model => AssertModel(model!, "gpt-6.2-sol", "openai-responses", "/openai", allowsImage: true),
             model => AssertModel(model!, "mai-code-2", "openai-responses", "/openai", allowsImage: true));
-        Assert.True(Plan(plan.NewContent, discovered.Reverse().ToArray()).IsNoOp);
+        Assert.True(JsonNode.DeepEquals(catalog, PiModelsEndpoint.BuildModels(Connection, discovered.Reverse().ToArray())));
     }
 
     [Fact]
     public void Additional_account_models_use_verified_routes_and_exclude_disabled_or_unknown_ids()
     {
-        var plan = Plan("{}", [
+        var models = PiModelsEndpoint.BuildModels(Connection, [
             Model("gemini-4-carbon", "/interactions"),
             Model("gemini-4-hydrogen", "/interactions"),
             Model("gemini-4-unverified", "/interactions"),
@@ -87,7 +133,6 @@ public sealed class PiConfiguratorTests
             Model("gpt-4o", "/responses"),
             Model("gpt-unknown", "") with { SupportedEndpoints = null },
         ]);
-        var models = JsonNode.Parse(plan.NewContent)!["providers"]!["copilot-bridge"]!["models"]!.AsArray();
         Assert.Collection(models,
             model => AssertModel(model!, "gemini-4-carbon", "google-generative-ai", "/gemini/v1beta", false),
             model => AssertModel(model!, "gemini-4-hydrogen", "google-generative-ai", "/gemini/v1beta", false),
@@ -103,37 +148,16 @@ public sealed class PiConfiguratorTests
     }
 
     [Fact]
-    public void Migrates_the_documented_legacy_provider_but_preserves_other_models_json_fields()
+    public void Hidden_aliases_and_hidden_Responses_models_are_not_picker_choices()
     {
-        const string original = """
-            {
-              "$schema": "https://pi.dev/schemas/models.schema.json",
-              "providers": {
-                "copilot-bridge-neon": {
-                  "baseUrl": "http://localhost:8765/pi/v1",
-                  "api": "openai-completions",
-                  "apiKey": "copilot-bridge-local",
-                  "models": [{"id":"gemini-4-neon"}]
-                }
-              }
-            }
-            """;
-        var plan = Plan(original, [Model("gemini-4-neon", "/interactions")]);
-        var root = JsonNode.Parse(plan.NewContent)!;
-        Assert.NotNull(root["$schema"]);
-        Assert.Null(root["providers"]!["copilot-bridge-neon"]);
-        Assert.NotNull(root["providers"]!["copilot-bridge"]);
-        Assert.Contains("gemini-4-neon", string.Join(" ", plan.Summary));
-    }
-
-    [Fact]
-    public void A_catalog_without_usable_models_cannot_replace_existing_configuration()
-    {
-        const string original = """{"providers":{"copilot-bridge":{"name":"Existing catalog"}}}""";
-        Assert.Throws<ClientConfigException>(() => Plan(original, [
-            Model("gemini-4-neon", "/chat/completions"),
+        var catalog = PiModelsEndpoint.BuildModels(Connection, [
+            Model("gpt-3.5-turbo", "/chat/completions") with { ModelPickerEnabled = false },
+            Model("gpt-4.1", "") with { SupportedEndpoints = null, ModelPickerEnabled = false },
+            Model("gpt-5.4-nano", "/responses") with { ModelPickerEnabled = false },
             Model("gpt-6.2-sol", "/responses") with { Capabilities = null },
-        ]));
+            Model("gemini-4-neon", "/chat/completions"),
+        ]);
+        Assert.Empty(catalog);
     }
 
     private static void AssertModel(JsonNode entry, string id, string api, string path, bool allowsImage)
@@ -149,13 +173,10 @@ public sealed class PiConfiguratorTests
         Assert.Equal("low", entry["thinkingLevelMap"]!["low"]!.GetValue<string>());
     }
 
-    private static ConfigPlan Plan(string original, IReadOnlyList<CopilotModel> models) =>
-        PiConfigurator.BuildPlan(Connection, ConfigScope.Global, "models.json", original,
-            JsonNode.Parse(original)!.AsObject(), models);
-
     private static CopilotModel Model(string id, string endpoint) => new()
     {
         Id = id,
+        ModelPickerEnabled = true,
         Name = "Display " + id,
         SupportedEndpoints = [endpoint],
         Capabilities = new CopilotModelCapabilities
@@ -164,4 +185,16 @@ public sealed class PiConfiguratorTests
             Supports = new CopilotModelSupports { Vision = true, Streaming = true, ToolCalls = true },
         },
     };
+
+    private sealed class CatalogHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"models\":[{\"id\":\"gpt-6.3-astra\",\"api\":\"openai-responses\",\"baseUrl\":\""
+                    + request.RequestUri!.GetLeftPart(UriPartial.Authority) + "/openai\"}]}"),
+            });
+        }
+    }
 }

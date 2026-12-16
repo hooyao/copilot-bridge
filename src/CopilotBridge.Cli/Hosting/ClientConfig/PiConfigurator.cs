@@ -2,9 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Auth;
 using CopilotBridge.Cli.Copilot;
+using CopilotBridge.Cli.Endpoints.Pi;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models;
-using CopilotBridge.Cli.Models.Copilot;
 using CopilotBridge.Cli.Pipeline;
 using CopilotBridge.Cli.Pipeline.Routing;
 using Microsoft.Extensions.Configuration;
@@ -13,227 +13,245 @@ using OptionsFactory = Microsoft.Extensions.Options.Options;
 
 namespace CopilotBridge.Cli.Hosting.ClientConfig;
 
-internal sealed class PiConfigurator(IConfiguration configuration) : IClientConfigurator
+internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientConfigurator
 {
-    private const string ProviderId = "copilot-bridge";
-    private const string LegacyProviderId = "copilot-bridge-neon";
-    private const string LocalKey = "copilot-bridge-local";
-    private static readonly string[] ThinkingLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-    private static readonly JsonSerializerOptions WriteOptions = new(JsonContext.Default.Options)
-    {
-        WriteIndented = true,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
+    private const string Marker = "// Managed by copilot-bridge config pi";
+    private static readonly JsonSerializerOptions WriteOptions = new(JsonContext.Default.Options) { WriteIndented = true };
     public string ClientId => "pi";
     public IReadOnlyList<ConfigScope> SupportedScopes { get; } = [ConfigScope.Global];
 
     public async Task<ConfigPlan> PlanAsync(BridgeConnection connection, ConfigScope scope, CancellationToken ct)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-        var factory = new SingleClientHttpClientFactory(http);
-        using var auth = new AuthService(factory, onDeviceCodeIssued: null, configuration);
-        if (!auth.IsAuthenticated)
-            throw new ClientConfigException("Run copilot-bridge auth login before configuring Pi.");
-        var copilot = new CopilotClient(factory, auth, new CopilotHeaderFactory(),
-            OptionsFactory.Create(new UpstreamRetryOptions()), OptionsFactory.Create(new UpstreamTimeoutOptions()),
-            NullLogger<CopilotClient>.Instance);
-        var catalog = await copilot.GetModelsAsync(ct);
         var path = ConfigPath();
         var original = File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : null;
-        var root = Parse(original);
-        return BuildPlan(connection, scope, path, original, root, catalog.Data);
+        if (original is not null && !IsManaged(original))
+            throw new ClientConfigException($"An unmanaged Pi extension already exists at {path}. Move or rename that file, then rerun config pi.");
+
+        var settingsPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path))!, "settings.json");
+        var originalSettings = File.Exists(settingsPath) ? await File.ReadAllTextAsync(settingsPath, ct) : null;
+        var settings = ParseSettings(originalSettings);
+        var modelsPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "models.json");
+        var originalModels = File.Exists(modelsPath) ? await File.ReadAllTextAsync(modelsPath, ct) : null;
+        var migration = MigrateStaticModels(scope, modelsPath, originalModels);
+        var catalog = await DiscoverAsync(connection, ct);
+        var plan = BuildPlan(connection, scope, path, original, settingsPath, originalSettings, settings, catalog);
+        return plan with
+        {
+            Companion = plan.Companion! with { Companion = migration },
+            Summary = migration is null ? plan.Summary : [.. plan.Summary, .. migration.Summary],
+        };
     }
 
     internal static ConfigPlan BuildPlan(BridgeConnection connection, ConfigScope scope, string path,
-        string? original, JsonObject root, IReadOnlyList<CopilotModel> discovered)
+        string? original, string settingsPath, string? originalSettings, JsonObject settings, JsonArray? catalog)
     {
-        var models = BuildModels(connection, discovered);
-        if (models.Count == 0)
-            throw new ClientConfigException("Copilot returned no usable Pi models for this bridge version.");
-        var providers = ReadProviders(root);
-        if (providers is null)
-        {
-            providers = new JsonObject();
-            root["providers"] = providers;
-        }
-
-        var replacement = new JsonObject
-        {
-            ["name"] = "Copilot Bridge",
-            ["baseUrl"] = connection.CodexBaseUrl,
-            ["apiKey"] = LocalKey,
-            ["models"] = models,
-        };
-        var migrate = IsLegacyProvider(providers[LegacyProviderId]);
-        var unchanged = JsonNode.DeepEquals(providers[ProviderId], replacement) && !migrate;
-        providers[ProviderId] = replacement;
-        if (migrate) providers.Remove(LegacyProviderId);
-        var summary = new List<string> { $"Copilot Bridge provider: {models.Count} models" };
-        foreach (var model in models)
-            summary.Add($"{model!["id"]!.GetValue<string>()} via {model["api"]!.GetValue<string>()}");
-        return new ConfigPlan("pi", scope, path,
-            unchanged ? original! : root.ToJsonString(WriteOptions) + "\n", original, summary);
+        var ids = catalog?.Select(row => row?["id"]?.GetValue<string>()).Where(id => !string.IsNullOrWhiteSpace(id))
+            .Cast<string>().Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() ?? [];
+        var previous = settings["defaultModel"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        var retainUnverified = catalog is null && settings["defaultProvider"]?.ToString() == "copilot-bridge"
+            && !string.IsNullOrWhiteSpace(previous);
+        var selected = ids.Contains(previous, StringComparer.Ordinal) ? previous : ids.FirstOrDefault();
+        settings["defaultProvider"] = "copilot-bridge";
+        if (selected is not null) settings["defaultModel"] = selected;
+        else if (!retainUnverified) settings.Remove("defaultModel");
+        var updated = settings.ToJsonString(WriteOptions) + "\n";
+        if (originalSettings is not null && JsonNode.DeepEquals(settings, ParseSettings(originalSettings))) updated = originalSettings;
+        var companion = new ConfigPlan("pi", scope, settingsPath, updated, originalSettings, []);
+        return new ConfigPlan("pi", scope, path, Extension(connection), original,
+            [$"Live model catalog: {connection.PiModelsUrl}",
+             selected is not null ? $"Default: copilot-bridge/{selected} in {settingsPath}"
+                : "Extension installed; default model is unresolved. Start/sign in to the bridge, then rerun config pi.",
+             "Run this bridge version, then restart Pi or run /reload and open /model.",
+             "No Pi /login or API key is needed. Verify with pi --list-models copilot-bridge."], companion,
+             CompletionExitCode: selected is null ? 1 : 0);
     }
 
-    private static JsonArray BuildModels(BridgeConnection connection, IReadOnlyList<CopilotModel> discovered)
+    public string? Apply(ConfigPlan plan)
     {
-        var registry = new CopilotModelRegistry();
-        var responses = new CodexModelProfileCatalog();
-        var messages = new ModelProfileCatalog();
-        var models = new JsonArray();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var model in discovered.OrderBy(model => model.Id, StringComparer.Ordinal))
-        {
-            var limits = model.Capabilities?.Limits;
-            var supports = model.Capabilities?.Supports;
-            if (limits?.MaxContextWindowTokens is not > 0 || limits.MaxOutputTokens is not > 0
-                || supports?.Streaming == false || supports?.ToolCalls == false
-                || string.Equals(model.Policy?.State, "disabled", StringComparison.OrdinalIgnoreCase)
-                || string.IsNullOrWhiteSpace(model.Id))
-                continue;
-
-            var endpoints = model.SupportedEndpoints ?? [];
-            var target = registry.Resolve(model.Id);
-            string api;
-            string url;
-            IReadOnlyList<string> efforts;
-            JsonObject compat;
-            var nativeGemini = GeminiModels.SupportsNativeGateway(model);
-            if (nativeGemini)
-            {
-                api = "google-generative-ai";
-                url = connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion;
-                efforts = ["low", "medium", "high"];
-                compat = new JsonObject { ["supportsStrictMode"] = false };
-            }
-            else if (OpenAiPassthroughModels.IsLegacyChat(model.Id)
-                && (endpoints.Count == 0 || endpoints.Contains("/chat/completions", StringComparer.Ordinal)))
-            {
-                api = "openai-completions";
-                url = connection.CodexBaseUrl;
-                efforts = [];
-                compat = new JsonObject
-                {
-                    ["supportsStore"] = false,
-                    ["supportsDeveloperRole"] = false,
-                    ["supportsReasoningEffort"] = false,
-                    ["supportsStrictMode"] = false,
-                    ["maxTokensField"] = "max_tokens",
-                };
-            }
-            else if (model.Id == OpenAiPassthroughModels.Grok && endpoints.Contains("/responses", StringComparer.Ordinal))
-            {
-                api = "openai-responses";
-                url = connection.CodexBaseUrl;
-                // December 2026: Grok 4.7 now accepts max, including a
-                // captured Pi tool request (AccountModelContractTests).
-                efforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
-                compat = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
-            }
-            else if (target?.Vendor == BackendVendor.CopilotResponses
-                && endpoints.Contains("/responses", StringComparer.Ordinal)
-                && responses.Get(target.ModelId) is { } responseProfile)
-            {
-                api = "openai-responses";
-                url = connection.CodexBaseUrl;
-                efforts = responseProfile.AcceptedEfforts;
-                compat = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
-            }
-            else if (target?.Vendor == BackendVendor.CopilotAnthropic
-                && endpoints.Contains("/v1/messages", StringComparer.Ordinal)
-                && (messages.Get(target.ModelId) is not null || messages.GetNearest(target.ModelId, out _, out _) is not null))
-            {
-                var messageProfile = messages.Get(target.ModelId);
-                api = "anthropic-messages";
-                url = connection.ClaudeCodeBaseUrl;
-                efforts = messageProfile?.AcceptedEfforts ?? supports?.ReasoningEffort ?? [];
-                compat = new JsonObject
-                {
-                    ["supportsLongCacheRetention"] = false,
-                };
-                if (messageProfile?.Thinking == ThinkingPolicy.AdaptiveOnly || supports?.AdaptiveThinking == true)
-                    compat["forceAdaptiveThinking"] = true;
-            }
-            else
-            {
-                continue;
-            }
-
-            if (!seen.Add(model.Id)) continue;
-            var input = new JsonArray("text");
-            if (!nativeGemini && supports?.Vision == true) input.Add((JsonNode?)JsonValue.Create("image"));
-            var reasoning = efforts.Any(effort => effort is not ("none" or "off"));
-            var entry = new JsonObject
-            {
-                ["id"] = model.Id,
-                ["name"] = model.Name ?? model.Id,
-                ["api"] = api,
-                ["baseUrl"] = url,
-                ["reasoning"] = reasoning,
-                ["input"] = input,
-                ["contextWindow"] = limits.MaxContextWindowTokens.Value,
-                ["maxTokens"] = limits.MaxOutputTokens.Value,
-                ["compat"] = compat,
-            };
-            if (reasoning)
-            {
-                var map = new JsonObject();
-                foreach (var level in ThinkingLevels)
-                    map[level] = efforts.Contains(level, StringComparer.Ordinal) ? JsonValue.Create(level) : null;
-                if (api == "openai-responses") map["off"] = efforts.Contains("none", StringComparer.Ordinal) ? "none" : null;
-                entry["thinkingLevelMap"] = map;
-            }
-            models.Add((JsonNode)entry);
-        }
-        return models;
+        string? backup = null;
+        for (ConfigPlan? current = plan; current is not null; current = current.Companion)
+            backup = ConfigFileWriter.Write(current, privateUnixFiles: true) ?? backup;
+        return backup;
     }
-
-    public string? Apply(ConfigPlan plan) => ConfigFileWriter.Write(plan);
 
     public ConfigState Read(BridgeConnection connection, ConfigScope scope)
     {
         var path = ConfigPath();
-        var exists = File.Exists(path);
-        var providers = exists ? ReadProviders(Parse(File.ReadAllText(path))) : null;
-        var provider = providers?[ProviderId] as JsonObject;
-        if (provider is null)
-            return new ConfigState(ClientId, scope, path, exists, false, null, connection.CodexBaseUrl, []);
-        var models = provider["models"] as JsonArray;
+        var content = File.Exists(path) ? File.ReadAllText(path) : null;
+        var managed = content is not null && IsManaged(content);
+        var current = content?.ReplaceLineEndings("\n") == Extension(connection);
+        var settingsPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(path))!, "settings.json");
+        var settings = ParseSettings(File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : null);
         var drift = new List<string>();
-        if (!HasValue(provider["apiKey"], LocalKey)) drift.Add("The bridge placeholder key is missing or changed.");
-        if (models is null || models.Count == 0 || models.Any(model => !HasExpectedRoute(model, connection)))
-            drift.Add("Model routes are missing or point away from the current bridge port.");
-        return new ConfigState(ClientId, scope, path, exists, true,
-            HasValue(provider["baseUrl"], connection.CodexBaseUrl) ? connection.CodexBaseUrl : null,
-            connection.CodexBaseUrl, [$"Provider: {ProviderId} ({models?.Count ?? 0} models)"], drift);
+        if (managed && !current) drift.Add("Run config pi to update the provider extension or port.");
+        var modelsPath = Path.Combine(Path.GetDirectoryName(settingsPath)!, "models.json");
+        if (File.Exists(modelsPath) && MigrateStaticModels(scope, modelsPath, File.ReadAllText(modelsPath)) is not null)
+            drift.Add("An obsolete static bridge catalog still overrides model discovery. Rerun config pi.");
+        return new ConfigState(ClientId, scope, path, content is not null, managed,
+            current ? connection.PiModelsUrl : null, connection.PiModelsUrl,
+            ["Provider: Copilot Bridge (dynamic catalog)",
+             $"Saved default: {settings["defaultProvider"] ?? "(unset)"}/{settings["defaultModel"] ?? "(unset)"}"], drift);
     }
 
-    private static bool HasExpectedRoute(JsonNode? node, BridgeConnection connection)
+    internal static string Extension(BridgeConnection connection)
     {
-        if (node is not JsonObject model || model["api"] is not JsonValue api || !api.TryGetValue<string>(out var value))
-            return false;
-        var expected = value switch
+        using var stream = typeof(PiConfigurator).Assembly.GetManifestResourceStream("CopilotBridge.PiProvider")
+            ?? throw new ClientConfigException("Missing embedded Pi provider extension.");
+        using var reader = new StreamReader(stream);
+        return Marker + "\n" + reader.ReadToEnd().ReplaceLineEndings("\n")
+            .Replace("__CATALOG_URL__", connection.PiModelsUrl, StringComparison.Ordinal)
+            .Replace("__OPENAI_URL__", connection.CodexBaseUrl, StringComparison.Ordinal);
+    }
+
+    private static bool IsManaged(string text) => text.StartsWith(Marker + "\n", StringComparison.Ordinal)
+        || text.StartsWith(Marker + "\r\n", StringComparison.Ordinal);
+
+    private static JsonObject ParseSettings(string? original)
+    {
+        if (string.IsNullOrWhiteSpace(original)) return new JsonObject();
+        try { return JsonNode.Parse(original) as JsonObject ?? throw new ClientConfigException("Pi settings.json must be a JSON object."); }
+        catch (JsonException) { throw new ClientConfigException("Pi settings.json contains invalid JSON."); }
+    }
+
+    internal static ConfigPlan? MigrateStaticModels(ConfigScope scope, string path, string? original)
+    {
+        if (original is null) return null;
+        JsonObject root;
+        try { root = JsonNode.Parse(original) as JsonObject ?? throw new JsonException(); }
+        catch (JsonException) { throw new ClientConfigException("Pi models.json contains invalid JSON."); }
+        if (!root.ContainsKey("providers")) return null;
+        if (root["providers"] is not JsonObject providers)
+            throw new ClientConfigException("Pi models.json providers must be a JSON object.");
+        var changed = false;
+        foreach (var id in new[] { "copilot-bridge", "copilot-bridge-neon" })
         {
-            "google-generative-ai" => connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion,
-            "openai-responses" or "openai-completions" => connection.CodexBaseUrl,
-            "anthropic-messages" => connection.ClaudeCodeBaseUrl,
+            if (!providers.ContainsKey(id)) continue;
+            var managed = providers[id] is JsonObject entry
+                && entry.All(field => field.Key is "name" or "api" or "baseUrl" or "apiKey" or "models")
+                && (id != "copilot-bridge" || entry["name"]?.ToString() == "Copilot Bridge")
+                && entry["apiKey"]?.ToString() == "copilot-bridge-local"
+                && Uri.TryCreate(entry["baseUrl"]?.ToString(), UriKind.Absolute, out var url)
+                && url.Scheme == "http" && url.IsLoopback && url.UserInfo.Length == 0
+                && url.Query.Length == 0 && url.Fragment.Length == 0
+                && entry["models"] is JsonArray models
+                && models.All(row => IsGeneratedModel(row, url, id == "copilot-bridge-neon"))
+                && (id != "copilot-bridge" || !entry.ContainsKey("api"))
+                && (id != "copilot-bridge-neon" || entry["api"]?.ToString() == "openai-completions")
+                && (id == "copilot-bridge" && url.AbsolutePath is "/openai" or "/codex"
+                    || id == "copilot-bridge-neon" && url.AbsolutePath == "/pi/v1"
+                    && models is { Count: 1 } && models[0]?["id"]?.ToString() == "gemini-4-neon");
+            if (!managed)
+            {
+                if (id == "copilot-bridge")
+                    throw new ClientConfigException("A custom copilot-bridge entry in models.json overrides the live catalog. Move or remove that entry before running config pi.");
+                continue;
+            }
+            providers.Remove(id);
+            changed = true;
+        }
+        return changed ? new ConfigPlan("pi", scope, path, root.ToJsonString(WriteOptions) + "\n", original,
+            ["Remove obsolete managed static bridge models; preserve unrelated providers."]) : null;
+    }
+
+    private static bool IsGeneratedModel(JsonNode? row, Uri providerUrl, bool legacy)
+    {
+        if (row is not JsonObject model || model.Any(field => field.Key is not ("id" or "name" or "api"
+            or "baseUrl" or "reasoning" or "input" or "contextWindow" or "maxTokens" or "compat" or "thinkingLevelMap")))
+            return false;
+        var api = model["api"]?.ToString();
+        if (legacy && model["id"]?.ToString() == "gemini-4-neon")
+            return (api is null or "openai-completions")
+                && (!model.ContainsKey("baseUrl") || model["baseUrl"]?.ToString() == providerUrl.AbsoluteUri);
+        var id = model["id"]?.ToString();
+        if (id is null || !HasGeneratedProtocolAndCompatibility(id, api, model["compat"])) return false;
+        var path = api switch
+        {
+            "openai-responses" or "openai-completions" => providerUrl.AbsolutePath,
+            "anthropic-messages" => "/claude",
+            "google-generative-ai" => "/gemini/v1beta",
             _ => null,
         };
-        return expected is not null && HasValue(model["baseUrl"], expected);
+        return path is not null && Uri.TryCreate(model["baseUrl"]?.ToString(), UriKind.Absolute, out var url)
+            && url.GetLeftPart(UriPartial.Authority) == providerUrl.GetLeftPart(UriPartial.Authority)
+            && url.AbsolutePath == path && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0;
     }
 
-    private static bool IsLegacyProvider(JsonNode? node) =>
-        node is JsonObject provider && HasValue(provider["api"], "openai-completions")
-        && HasValue(provider["apiKey"], LocalKey)
-        && provider["baseUrl"] is JsonValue url && url.TryGetValue<string>(out var text)
-        && Uri.TryCreate(text, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback && uri.AbsolutePath == "/pi/v1"
-        && provider["models"] is JsonArray { Count: 1 } models
-        && models[0] is JsonObject model && HasValue(model["id"], GeminiModels.Neon);
+    private static bool HasGeneratedProtocolAndCompatibility(string id, string? api, JsonNode? compatibility)
+    {
+        string expectedApi;
+        JsonObject expected;
+        var target = new CopilotModelRegistry().Resolve(id);
+        var messages = new ModelProfileCatalog();
+        if (GeminiModels.IsKnown(id))
+        {
+            expectedApi = "google-generative-ai";
+            expected = new JsonObject { ["supportsStrictMode"] = false };
+        }
+        else if (OpenAiPassthroughModels.IsLegacyChat(id))
+        {
+            expectedApi = "openai-completions";
+            expected = new JsonObject
+            {
+                ["supportsStore"] = false, ["supportsDeveloperRole"] = false,
+                ["supportsReasoningEffort"] = false, ["supportsStrictMode"] = false, ["maxTokensField"] = "max_tokens",
+            };
+        }
+        else if (id == OpenAiPassthroughModels.Grok || new CodexModelProfileCatalog().Get(id) is not null)
+        {
+            expectedApi = "openai-responses";
+            expected = new JsonObject { ["supportsStrictMode"] = false, ["supportsLongCacheRetention"] = false };
+        }
+        else if (target?.Vendor == BackendVendor.CopilotAnthropic
+            && (messages.Get(target.ModelId) is not null || messages.GetNearest(target.ModelId, out _, out _) is not null))
+        {
+            expectedApi = "anthropic-messages";
+            expected = new JsonObject { ["supportsLongCacheRetention"] = false };
+            if (messages.Get(target.ModelId)?.Thinking == ThinkingPolicy.AdaptiveOnly) expected["forceAdaptiveThinking"] = true;
+            else if (compatibility is JsonObject { Count: 2 } candidate && candidate["forceAdaptiveThinking"]?.ToString() == "true")
+                expected["forceAdaptiveThinking"] = true;
+        }
+        else return false;
+        return api == expectedApi && JsonNode.DeepEquals(compatibility, expected);
+    }
 
-    private static bool HasValue(JsonNode? node, string expected) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) && text == expected;
+    private async Task<JsonArray?> DiscoverAsync(BridgeConnection connection, CancellationToken ct)
+    {
+        using var owned = catalogHttp is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(8) } : null;
+        var http = catalogHttp ?? owned!;
+        try
+        {
+            using var response = await http.GetAsync(connection.PiModelsUrl, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var root = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+                if (root?["models"] is JsonArray models && models.All(row => row is JsonObject
+                    && row["id"] is JsonValue id && id.TryGetValue<string>(out var modelId) && !string.IsNullOrWhiteSpace(modelId)
+                    && row["api"] is JsonValue api && api.TryGetValue<string>(out var modelApi) && !string.IsNullOrWhiteSpace(modelApi)
+                    && row["baseUrl"] is JsonValue url && url.TryGetValue<string>(out var baseUrl)
+                    && Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
+                    && uri.GetLeftPart(UriPartial.Authority) == new Uri(connection.PiModelsUrl).GetLeftPart(UriPartial.Authority)))
+                    return models;
+            }
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* Try the local authenticated facade below. */ }
+        ct.ThrowIfCancellationRequested();
+        if (catalogHttp is not null) return null;
+        // The installed bridge can be configured before its listener starts.
+        // Obtain only an auth lease through the normal facade, never read credentials here.
+        try
+        {
+            var configuration = new ConfigurationBuilder().AddBridgeAppSettings().Build();
+            var factory = new SingleClientHttpClientFactory(http);
+            using var auth = new AuthService(factory, onDeviceCodeIssued: null, configuration);
+            if (!auth.IsAuthenticated) return null;
+            var copilot = new CopilotClient(factory, auth, new CopilotHeaderFactory(),
+                OptionsFactory.Create(new UpstreamRetryOptions()), OptionsFactory.Create(new UpstreamTimeoutOptions()),
+                NullLogger<CopilotClient>.Instance);
+            return PiModelsEndpoint.BuildModels(connection, (await copilot.GetModelsAsync(ct)).Data);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+    }
 
     private static string ConfigPath()
     {
@@ -251,24 +269,6 @@ internal sealed class PiConfigurator(IConfiguration configuration) : IClientConf
             || (OperatingSystem.IsWindows() && directory.StartsWith("~\\", StringComparison.Ordinal)))
             directory = Path.Join(home, directory[2..]);
         directory = Path.GetFullPath(directory);
-        return Path.Combine(directory, "models.json");
+        return Path.Combine(directory, "extensions", "copilot-bridge.ts");
     }
-
-    private static JsonObject Parse(string? original)
-    {
-        if (string.IsNullOrWhiteSpace(original)) return new JsonObject();
-        try
-        {
-            return JsonNode.Parse(original) as JsonObject
-                ?? throw new ClientConfigException("Pi models.json must be a JSON object.");
-        }
-        catch (JsonException)
-        {
-            throw new ClientConfigException("Pi models.json contains invalid JSON.");
-        }
-    }
-
-    private static JsonObject? ReadProviders(JsonObject root) =>
-        !root.ContainsKey("providers") ? null : root["providers"] as JsonObject
-            ?? throw new ClientConfigException("Pi models.json providers must be a JSON object.");
 }

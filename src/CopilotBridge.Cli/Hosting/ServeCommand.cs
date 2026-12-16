@@ -3,6 +3,7 @@ using CopilotBridge.Cli.Endpoints.ClaudeCode;
 using CopilotBridge.Cli.Endpoints.Codex;
 using CopilotBridge.Cli.Endpoints.Gemini;
 using CopilotBridge.Cli.Endpoints.Images;
+using CopilotBridge.Cli.Endpoints.Pi;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Update;
 using Microsoft.AspNetCore.Builder;
@@ -90,6 +91,7 @@ internal static class ServeCommand
         app.MapOpenAiPassthrough();
         app.MapImages();
         app.MapGeminiModels();
+        app.MapPiModels();
 
         try
         {

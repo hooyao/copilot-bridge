@@ -2,6 +2,7 @@ namespace CopilotBridge.Cli.Pipeline.Routing;
 
 internal static class ProtocolPaths
 {
+    public const string PiModels = "/pi/models";
     public const string Claude = "/claude";
     public const string LegacyClaude = "/cc";
     public const string OpenAi = "/openai";

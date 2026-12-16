@@ -18,6 +18,8 @@ namespace CopilotBridge.Cli.Hosting.ClientConfig;
 /// write) and to decide whether a backup is needed.</param>
 /// <param name="Summary">Human-readable lines describing what the plan changes,
 /// shown under <c>--dry-run</c>.</param>
+/// <param name="CompletionExitCode">Nonzero when safe files can be installed but
+/// configuration still needs an explicitly reported follow-up.</param>
 internal sealed record ConfigPlan(
     string ClientId,
     ConfigScope Scope,
@@ -25,7 +27,8 @@ internal sealed record ConfigPlan(
     string NewContent,
     string? OriginalContent,
     IReadOnlyList<string> Summary,
-    ConfigPlan? Companion = null)
+    ConfigPlan? Companion = null,
+    int CompletionExitCode = 0)
 {
     /// <summary>True when the target file already exists with identical content —
     /// applying is a no-op and needs no write or backup.</summary>

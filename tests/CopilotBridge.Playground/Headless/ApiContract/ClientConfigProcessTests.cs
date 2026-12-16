@@ -18,6 +18,48 @@ public sealed class ClientConfigProcessTests
     public ClientConfigProcessTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
+    public async Task Pi_lists_the_running_bridges_models_even_with_a_stale_static_catalog()
+    {
+        var pi = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PI_EXE")
+            ?? throw new InvalidOperationException("Set COPILOT_BRIDGE_TEST_PI_EXE to pi.exe or the npm CLI script.");
+        using var credentials = await ImagesSdkTests.StageDirectCredentialAsync();
+        using var isolated = ClientBehaviorSupport.NewWorkDir("pi-picker");
+        await using var bridge = await ServeProcess.StartAsync(new ServeInvocation(
+            ServeScenario.Passthrough, CredentialSourceDirectory: credentials.Path,
+            CredentialStagingMode: CredentialStagingMode.PurposeBuiltDirectVersionTwo,
+            BridgeBinaryDirectory: Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_NATIVE_BINARY_DIRECTORY")));
+        var environment = new Dictionary<string, string?> { ["PI_CODING_AGENT_DIR"] = isolated.Path };
+        const string stale = """
+            {"providers":{"copilot-bridge":{"name":"Copilot Bridge","baseUrl":"http://localhost:1/openai","apiKey":"copilot-bridge-local",
+            "models":[{"id":"gpt-4.1","api":"openai-completions","baseUrl":"http://localhost:1/openai",
+            "compat":{"supportsStore":false,"supportsDeveloperRole":false,"supportsReasoningEffort":false,
+            "supportsStrictMode":false,"maxTokensField":"max_tokens"}}]}}}
+            """;
+        var file = Path.Combine(isolated.Path, "models.json");
+        File.WriteAllText(file, stale);
+        var port = new Uri(bridge.BaseUrl).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var config = await RunCliAsync(bridge.BridgeExecutable, ["config", "pi", "--port", port], environment);
+        Assert.True(config.ExitCode == 0, config.Stderr);
+        Assert.Null(JsonNode.Parse(File.ReadAllText(file))!["providers"]!["copilot-bridge"]);
+        Assert.Equal(stale, File.ReadAllText(file + ".bak"));
+
+        using var http = new HttpClient();
+        var catalog = JsonNode.Parse(await http.GetStringAsync(bridge.BaseUrl + "/pi/models"))!;
+        var ids = catalog["models"]!.AsArray().Select(row => row!["id"]!.GetValue<string>()).ToArray();
+        Assert.NotEmpty(ids);
+        var npm = pi.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
+        string[] args = ["--offline", "--list-models", "copilot-bridge"];
+        var list = await RunCliAsync(npm ? "node" : pi, npm ? [pi, .. args] : args, environment, isolated.Path);
+        Assert.True(list.ExitCode == 0, list.Stderr);
+        _output.WriteLine(list.Stdout);
+        var visible = list.Stdout.Split('\n')
+            .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Where(columns => columns is ["copilot-bridge", _, ..])
+            .Select(columns => columns[1]);
+        Assert.Equal(ids.Order(StringComparer.Ordinal), visible.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Native_image_configuration_command_preserves_the_existing_provider()
     {
         var executable = ServeProcess.LocateBridgeExecutable();
@@ -182,12 +224,13 @@ public sealed class ClientConfigProcessTests
     private static async Task<CliResult> RunCliAsync(
         string executable,
         IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string?> environment)
+        IReadOnlyDictionary<string, string?> environment,
+        string? workingDirectory = null)
     {
         var start = new ProcessStartInfo
         {
             FileName = executable,
-            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(executable)!,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = new UTF8Encoding(false),

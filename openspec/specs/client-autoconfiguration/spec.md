@@ -182,7 +182,7 @@ the planned result and write nothing.
 
 ### Requirement: Isolation from the proxy server startup path
 
-The `config` command SHALL run in a composition root that boots no web host, starts no Kestrel listener, and runs no hosted service. Its dependency graph SHALL exclude server and request-pipeline services. The Pi write command MAY use a short-lived authentication and Copilot client pair for model discovery. Other commands and status SHALL remain isolated from authentication and discovery.
+The `config` command SHALL run in a composition root that boots no web host, starts no Kestrel listener, and runs no hosted service. Its dependency graph SHALL exclude server and request-pipeline services. All configuration and status commands SHALL remain isolated from authentication and discovery.
 
 #### Scenario: Config runs without binding a port
 
@@ -434,7 +434,35 @@ The new commands SHALL preserve unrelated client settings, preview their connect
 
 ### Requirement: Pi provider and model selection
 
-The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL write the `copilot-bridge` provider in Pi's `models.json`, located via `PI_CODING_AGENT_DIR` or the default user agent directory. The provider SHALL contain all account-discovered text models with a supported bridge protocol and sufficient published model metadata. Each row SHALL have its exact ID, display name, API, loopback base URL, input modalities, token limits, and supported reasoning choices when known.
+The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL install a managed `extensions/copilot-bridge.ts` in Pi's agent directory, located via `PI_CODING_AGENT_DIR` or the default user agent directory. The extension SHALL register a native `copilot-bridge` provider with explicit local authentication and load its in-memory catalog from the running bridge at startup and on Pi model refresh. Stored Pi credentials SHALL NOT hide the provider or replace its nonsecret local placeholder.
+
+Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and a selectable `defaultModel` in `settings.json`, preserving a compatible previous model ID and choosing a live catalog ID otherwise. It SHALL preserve unrelated settings, credentials and providers. Recognizable obsolete managed bridge entries in `models.json` SHALL be backed up and removed; custom conflicting entries SHALL fail safely. Files SHALL use ordinary backups and atomic replacement through the standard configuration writer.
+
+#### Scenario: Another provider was the saved default
+
+- **WHEN** configuration succeeds and a new Pi session starts without explicit model or provider overrides
+- **THEN** Pi selects the saved Copilot Bridge model, including with an empty saved Pi key
+- **AND** an incompatible stale model ID is replaced using live discovery
+
+#### Scenario: Configuration has no usable catalog
+
+- **WHEN** neither the listener nor the authenticated bridge facade supplies selectable models
+- **THEN** configuration installs the extension and provider preference without inventing a model
+- **AND** reports that default selection is incomplete and returns a nonzero exit code
+- **AND** the operator can complete setup by starting the signed-in bridge and repeating configuration
+- **AND** an existing bridge default is retained when discovery is unavailable, without claiming verified success
+
+#### Scenario: Unix configuration preserves private data permissions
+
+- **WHEN** configuration writes files that can contain preserved private settings or provider keys
+- **THEN** temporary files are private from creation and Pi configuration files and backups use private Unix permissions
+
+#### Scenario: Copilot exposes hidden aliases
+
+- **WHEN** Pi requests `GET /pi/models`
+- **THEN** the bridge returns only picker-enabled, policy-allowed chat models with a supported protocol and usable published limits
+- **AND** each row includes its exact ID, display name, API, loopback base URL, input modalities, token limits and supported reasoning choices when known
+- **AND** hidden IDs stay out of the picker even if the bridge can forward direct inference requests for them
 
 #### Scenario: The account exposes models on several protocols
 
@@ -455,20 +483,27 @@ The CLI SHALL expose `config pi` with `--port` and `--dry-run`. It SHALL write t
 
 #### Scenario: Copilot discovery cannot complete
 
-- **WHEN** the user runs `config pi` and authenticated discovery fails
-- **THEN** the command exits unsuccessfully and preserves the previous file
+- **WHEN** the provider cannot fetch models at startup
+- **THEN** it reports the failure and stays registered so a later picker refresh can recover without another configuration command
+
+#### Scenario: Discovery fails after a successful refresh
+
+- **WHEN** a later catalog refresh fails
+- **THEN** Pi retains the last successful list for the current session and reports the refresh failure
+- **AND** a successful empty response clears the previous list
+- **AND** cancelled or superseded refresh publications cannot mutate the retained list
 
 #### Scenario: Pi uses a home-relative agent directory
 
 - **WHEN** `PI_CODING_AGENT_DIR` uses Pi's home-directory shorthand
-- **THEN** `config pi` and `config status` resolve the same `models.json` path that Pi uses
+- **THEN** `config pi` and `config status` resolve the same extension path that Pi uses
 
-#### Scenario: An existing provider uses the retired path
+#### Scenario: An existing extension belongs to the user
 
-- **WHEN** `config pi` finds the documented legacy Neon provider using the retired local Pi route
-- **THEN** it replaces the legacy entry with the current provider through the normal backup and safe-write path
+- **WHEN** `config pi` finds an unmanaged file at the target path
+- **THEN** it fails without modifying the file
 
 #### Scenario: The user previews or repeats configuration
 
 - **WHEN** the user runs `config pi --dry-run` or repeats a successful command with unchanged inputs
-- **THEN** the command reports the catalog without writing any file
+- **THEN** the command reports the provider endpoint without writing any file
