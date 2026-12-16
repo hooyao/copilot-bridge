@@ -391,34 +391,43 @@ output at 64,000 tokens, including Antigravity's default request for 65,536.
 
 ## Point Pi at the bridge
 
-Sign in with `copilot-bridge auth login`, then run the configuration command.
+Install the provider once, then keep the bridge running while you use Pi.
 
 ```powershell
 copilot-bridge config pi
-pi --list-models copilot-bridge
-pi --model copilot-bridge/gemini-4-neon --thinking low
+copilot-bridge serve
 ```
 
-`config pi` writes the **Copilot Bridge** provider to `~/.pi/agent/models.json`
-or the directory specified by `PI_CODING_AGENT_DIR`. The picker lists models
-available in your Copilot catalog that have a supported bridge protocol, with
-their names, context and output limits, input types, and reasoning levels.
-Gemini uses `/gemini/v1beta`. Responses and Chat Completions models use
-`/openai`. Supported Anthropic models use `/claude`.
+In another terminal, run `pi --list-models copilot-bridge` or start `pi` and
+open `/model` directly. Skip Pi's `/login` for Copilot Bridge. The bridge handles
+GitHub authentication and Pi needs no personal API key. Search for `copilot-bridge` and press Enter to select a model.
+Press Ctrl+S in the picker to save a default. To select a listed model directly,
+use its full ID, for example `pi --model copilot-bridge/gpt-6.3-astra`.
 
-The December 15 account check found 34 chat IDs per login, including older
-GPT IDs and aliases. Use `POST /openai/chat/completions` for these older
-models and `POST /openai/responses` for `grok-4.7`. The raw endpoints preserve
-the selected ID. Copilot can resolve an alias to a different underlying model.
+`config pi` installs `~/.pi/agent/extensions/copilot-bridge.ts` and respects
+`PI_CODING_AGENT_DIR`. It leaves `models.json` untouched. Use `--dry-run` to
+preview the installation and `--port` to match a custom listener. Restart Pi or
+run `/reload` after installation. Keep extension discovery enabled.
+
+The extension fetches `GET /pi/models` from the running bridge at startup and
+when Pi refreshes the picker. If a refresh fails, the picker retains the last
+successful list for this session. Inference requires a running bridge. Reopen
+`/model` after changing accounts or starting a previously offline bridge.
+If the list is empty, check that the running bridge includes this endpoint,
+is signed in, and matches the port shown by `copilot-bridge config status`.
+
+The picker shows only models enabled for selection by Copilot with a supported
+route and usable token limits. Gemini uses `/gemini/v1beta`, OpenAI Responses
+and Chat Completions use `/openai`, and Anthropic Messages uses `/claude`.
+Pi's Gemini adapter requests automatic tool selection on this provider.
+The displayed dollar cost is zero because Copilot supplies no per-token prices.
+Copilot usage and billing still apply.
+
+Hidden legacy GPT aliases can still be addressed directly through
+`POST /openai/chat/completions`. Copilot may resolve an alias to another model.
 Embedding clients can use `POST /openai/embeddings` with
 `text-embedding-3-small`, `text-embedding-3-small-inference` or
 `text-embedding-ada-002`. Embedding and image models stay out of Pi's chat list.
-
-Start the bridge before sending a prompt. Use `--port` to match its listener,
-`--dry-run` to preview the model list, or `config status` to check the configured
-port. Rerun `config pi` after changing Copilot accounts or to refresh the model
-list. It preserves other providers and migrates the documented
-`copilot-bridge-neon` entry from the retired `/pi/v1` route.
 
 ## Configuration (`appsettings.json`)
 

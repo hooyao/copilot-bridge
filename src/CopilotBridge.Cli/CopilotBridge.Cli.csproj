@@ -73,6 +73,10 @@
     <InternalsVisibleTo Include="copilot-unittests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Hosting/ClientConfig/copilot-bridge.ts" LogicalName="CopilotBridge.PiProvider" />
+  </ItemGroup>
+
   <!-- The compile-time Codex catalog snapshot served when a client's exact tag
        is confirmed absent upstream (OpenAI ships clients before tagging the
        release). Embedded rather than shipped as a loose file so the publish

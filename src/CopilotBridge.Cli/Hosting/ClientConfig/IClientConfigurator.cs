@@ -28,7 +28,7 @@ internal interface IClientConfigurator
 
     /// <summary>
     /// Compute the surgical merge result for <paramref name="scope"/> without
-    /// writing the file. Pi also reads the authenticated Copilot model catalog.
+    /// writing the file.
     /// </summary>
     Task<ConfigPlan> PlanAsync(BridgeConnection connection, ConfigScope scope, CancellationToken ct);
 

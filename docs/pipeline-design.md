@@ -82,7 +82,10 @@ full set:
   - Anthropic Messages on `/claude/...`, with `/cc/...` as an alias
   - OpenAI Responses and Images on `/openai/...`, with `/codex/...` as an alias
   - Gemini Developer API on `/gemini/...`
-  - Pi's Copilot Bridge provider selects a protocol per model. The model vendor
+  - Pi's provider extension fetches `GET /pi/models` at startup and on catalog
+    refresh. This metadata-only endpoint projects the authenticated Copilot
+    catalog onto picker-enabled, routable chat models with usable limits.
+    The extension keeps the list in memory and selects a protocol per model. The model vendor
     does not determine the endpoint. Copilot's Microsoft MAI models use the
     OpenAI Responses format and share the Responses endpoint with OpenAI models.
 - Copilot generation surfaces:

@@ -20,7 +20,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             yield return [GeminiModels.Neon, "/gemini"];
             yield return ["gemini-4-carbon", "/gemini"];
             yield return ["gemini-4-hydrogen", "/gemini"];
-            yield return ["gpt-4.1", "/openai"];
+            yield return ["gpt-6.3-astra", "/openai"];
             yield return ["grok-4.7", "/openai"];
             yield return ["gpt-6.2-sol", "/openai"];
             yield return ["mai-code-2", "/openai"];
@@ -28,7 +28,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         }
 
         var catalog = JsonNode.Parse(File.ReadAllText(catalogPath))!;
-        foreach (var model in catalog["providers"]!["copilot-bridge"]!["models"]!.AsArray())
+        foreach (var model in catalog["models"]!.AsArray())
         {
             var id = model!["id"]!.GetValue<string>();
             var route = new Uri(model["baseUrl"]!.GetValue<string>()).AbsolutePath;
@@ -97,12 +97,18 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             }
             Assert.True(generate.ExitCode == 0, (await configOutput) + (await configError));
         }
-        File.Copy(Path.Combine(agent.Path, "models.json"), Path.Combine(bridge.TraceDir, "pi-models.json"));
+        File.Copy(Path.Combine(agent.Path, "extensions", "copilot-bridge.ts"), Path.Combine(bridge.TraceDir, "copilot-bridge.ts"));
+        using (var discovery = new HttpClient())
+        {
+            var catalog = await discovery.GetStringAsync(bridge.BaseUrl + "/pi/models");
+            await File.WriteAllTextAsync(Path.Combine(bridge.TraceDir, "pi-models.json"), catalog);
+        }
         using (var http = new HttpClient())
         using (var retired = await http.PostAsync(bridge.BaseUrl + "/pi/v1/chat/completions", null))
             Assert.Equal(System.Net.HttpStatusCode.NotFound, retired.StatusCode);
 
-        var start = new ProcessStartInfo(pi)
+        var npm = pi.EndsWith(".js", StringComparison.OrdinalIgnoreCase);
+        var start = new ProcessStartInfo(npm ? "node" : pi)
         {
             WorkingDirectory = work.Path,
             UseShellExecute = false,
@@ -110,10 +116,12 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        start.Environment["PI_CODING_AGENT_DIR"] = agentOverride;
+        if (npm) start.ArgumentList.Add(pi);
         foreach (var argument in new[]
         {
-            "--agent-dir", agentOverride, "--model", $"{provider}/{model}", "--thinking", effort,
-            "--tools", "read,write,edit", "--no-session", "--offline", "--no-extensions",
+            "--model", $"{provider}/{model}", "--thinking", effort,
+            "--tools", "read,write,edit", "--no-session", "--offline",
             "--no-skills", "--no-mcp", "--print", "--mode", "json", prompt,
         })
             start.ArgumentList.Add(argument);

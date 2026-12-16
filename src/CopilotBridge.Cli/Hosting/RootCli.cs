@@ -173,7 +173,7 @@ internal static class RootCli
         {
             ("gemini-cli", "Configure Gemini CLI and generate a scoped bridge launcher"),
             ("antigravity", "Generate a scoped bridge launcher for Antigravity CLI (agy)"),
-            ("pi", "Configure the Copilot Bridge provider and its available models in Pi"),
+            ("pi", "Install the Pi provider extension for live Copilot Bridge model discovery"),
         })
         {
             var configClient = new Command(clientId, description);
