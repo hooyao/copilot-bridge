@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Auth;
@@ -234,8 +235,14 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
                     && uri.GetLeftPart(UriPartial.Authority) == new Uri(connection.PiModelsUrl).GetLeftPart(UriPartial.Authority)))
                     return models;
             }
+            return null;
         }
-        catch (Exception) when (!ct.IsCancellationRequested) { /* Try the local authenticated facade below. */ }
+        catch (HttpRequestException ex) when (ex.InnerException is SocketException
+            { SocketErrorCode: SocketError.ConnectionRefused })
+        {
+            // A stopped listener leaves setup to the local authenticated facade.
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
         ct.ThrowIfCancellationRequested();
         if (catalogHttp is not null) return null;
         // The installed bridge can be configured before its listener starts.

@@ -452,6 +452,12 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **AND** the operator can complete setup by starting the signed-in bridge and repeating configuration
 - **AND** an existing bridge default is retained when discovery is unavailable, without claiming verified success
 
+#### Scenario: The running listener cannot return a usable catalog
+
+- **WHEN** the listener responds to discovery without a usable catalog
+- **THEN** configuration reports the default as unresolved and honors any listener retry cooldown
+- **AND** configuration can discover models through the authenticated facade when the listener is stopped
+
 #### Scenario: Unix configuration preserves private data permissions
 
 - **WHEN** configuration writes files that can contain preserved private settings or provider keys

@@ -76,6 +76,7 @@ internal sealed class IrToResponsesOutboundAdapter : IClientOutboundAdapter<Mess
                 // dispatching any tool calls, then let its own retry budget take over.
                 var interrupted = upstreamFailure?.Code == UpstreamResponseFailedException.IncompleteStreamCode
                     || fault is UpstreamTimeoutException { Phase: UpstreamTimeoutPhase.StreamIdle }
+                    || fault is IOException
                     || (fault is not null && TransientUpstreamError.Is(fault));
                 foreach (var tail in sm.FlushTerminal(
                              failed: fault is not null,
