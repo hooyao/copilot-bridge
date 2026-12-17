@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using CopilotBridge.Cli.Copilot;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Hosting.ClientConfig;
 using CopilotBridge.Cli.Models;
 using CopilotBridge.Cli.Models.Copilot;
@@ -19,18 +19,14 @@ internal static class PiModelsEndpoint
     public static void MapPiModels(this IEndpointRouteBuilder app) =>
         app.MapGet(ProtocolPaths.PiModels, HandleAsync);
 
-    internal static async Task HandleAsync(HttpContext context, ICopilotClient copilot)
+    internal static async Task HandleAsync(HttpContext context, CopilotModelCatalogCache cache)
     {
         var ct = context.RequestAborted;
         var response = context.Response;
         response.Headers.CacheControl = "no-store";
         response.ContentType = "application/json";
-        CopilotModelsResponse catalog;
-        try
-        {
-            catalog = await copilot.GetModelsAsync(ct);
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        var catalog = await cache.GetAsync(ct, serveStaleWhileRefreshing: true);
+        if (!catalog.IsValidated)
         {
             response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             var error = new JsonObject { ["error"] = "Copilot model discovery is unavailable." };
@@ -40,7 +36,7 @@ internal static class PiModelsEndpoint
         // Projection failures should reach the host's normal exception logging.
         // Use the listener port, never the request's Host header.
         var connection = new BridgeConnection(context.Connection.LocalPort);
-        var result = new JsonObject { ["models"] = BuildModels(connection, catalog.Data) };
+        var result = new JsonObject { ["models"] = BuildModels(connection, catalog.Models) };
         await JsonSerializer.SerializeAsync(response.Body, result, JsonContext.Default.JsonObject, ct);
     }
 
@@ -56,6 +52,7 @@ internal static class PiModelsEndpoint
             var limits = model.Capabilities?.Limits;
             var supports = model.Capabilities?.Supports;
             if (!model.ModelPickerEnabled || limits?.MaxContextWindowTokens is not > 0 || limits.MaxOutputTokens is not > 0
+                || model.Capabilities?.Type is not (null or "chat")
                 || supports?.Streaming == false || supports?.ToolCalls == false
                 || string.Equals(model.Policy?.State, "disabled", StringComparison.OrdinalIgnoreCase)
                 || string.IsNullOrWhiteSpace(model.Id))

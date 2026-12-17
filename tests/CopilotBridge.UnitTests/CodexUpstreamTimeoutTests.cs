@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.ServerSentEvents;
+using System.Text.Json;
 using System.Text;
 using CopilotBridge.Cli.Auth;
 using CopilotBridge.Cli.Copilot;
@@ -88,6 +89,14 @@ public class CodexUpstreamTimeoutTests
         return items;
     }
 
+    private sealed class PrematureEofStream(byte[] prefix) : MemoryStream(prefix)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Position == Length
+                ? ValueTask.FromException<int>(new HttpIOException(HttpRequestError.ResponseEnded, "premature EOF"))
+                : base.ReadAsync(buffer, ct);
+    }
+
     // Serves `prefix`, then blocks (honouring the token) — upstream went silent.
     private sealed class StallAfterPrefixStream(byte[] prefix) : Stream
     {
@@ -147,6 +156,39 @@ public class CodexUpstreamTimeoutTests
     /// Contract: the Codex edge, not T3, catches the same propagated fault. T4
     /// writes one response.failed and no Anthropic error before rethrowing.
     /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Responses_EofWithoutTerminalReportsOneRetryableFailure(bool throws, bool empty)
+    {
+        // Clients may retry a dropped turn but must never receive a completion
+        // terminal that would let them dispatch the failed attempt's tools.
+        var ctx = Ctx(stream: true);
+        using var body = throws ? new PrematureEofStream(ResponsesPrefix())
+            : new MemoryStream(empty ? [] : ResponsesPrefix());
+        var strategy = Strategy(new StubClient(StreamingResponse(body)), ctx, Timeouts(0, streamIdle: 0));
+        await strategy.ForwardAsync();
+        var adapter = new IrToResponsesOutboundAdapter(
+            ctx, NullLogger<IrToResponsesOutboundAdapter>.Instance);
+        var got = new List<SseItem<string>>();
+
+        var fault = await Record.ExceptionAsync(async () =>
+        {
+            await foreach (var item in adapter.AdaptStreamAsync(ctx.Response.EventStream!, default))
+                got.Add(item);
+        });
+
+        if (throws) Assert.IsType<HttpIOException>(fault);
+        else Assert.IsType<UpstreamResponseFailedException>(fault);
+        Assert.DoesNotContain(got, item => item.EventType is "response.completed" or "response.incomplete");
+        var terminal = Assert.Single(got, item => item.EventType == "response.failed");
+        using var payload = JsonDocument.Parse(terminal.Data);
+        Assert.Equal("upstream_stream_read_error",
+            payload.RootElement.GetProperty("response").GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("response.failed", got[^1].EventType);
+    }
+
     [Fact]
     public async Task Codex_MidStreamStall_T4EmitsOneFailedThenRethrows()
     {

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Catalogs.Codex;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Endpoints.Codex;
@@ -175,9 +176,9 @@ public sealed class CodexModelsEndpointContractTests
         await CodexModelsEndpoint.HandleAsync(
             http,
             source,
-            new CodexCatalogOverlayService(
+            new CopilotModelCatalogCache(
                 client,
-                NullLogger<CodexCatalogOverlayService>.Instance,
+                NullLogger<CopilotModelCatalogCache>.Instance,
                 Options.Create(new CodexModelCatalogOptions())),
             new CodexCatalogProjector(
                 new CodexModelProfileCatalog(),

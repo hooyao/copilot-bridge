@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CopilotBridge.Cli.Auth;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Endpoints.Pi;
 using CopilotBridge.Cli.Hosting.Options;
@@ -217,7 +218,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
     private async Task<JsonArray?> DiscoverAsync(BridgeConnection connection, CancellationToken ct)
     {
         using var owned = catalogHttp is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
-            { Timeout = TimeSpan.FromSeconds(8) } : null;
+            { Timeout = TimeSpan.FromSeconds(20) } : null;
         var http = catalogHttp ?? owned!;
         try
         {
@@ -241,6 +242,8 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
         // Obtain only an auth lease through the normal facade, never read credentials here.
         try
         {
+            using var refreshCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            refreshCts.CancelAfter(CopilotModelCatalogCache.RefreshTimeout);
             var configuration = new ConfigurationBuilder().AddBridgeAppSettings().Build();
             var factory = new SingleClientHttpClientFactory(http);
             using var auth = new AuthService(factory, onDeviceCodeIssued: null, configuration);
@@ -248,7 +251,7 @@ internal sealed class PiConfigurator(HttpClient? catalogHttp = null) : IClientCo
             var copilot = new CopilotClient(factory, auth, new CopilotHeaderFactory(),
                 OptionsFactory.Create(new UpstreamRetryOptions()), OptionsFactory.Create(new UpstreamTimeoutOptions()),
                 NullLogger<CopilotClient>.Instance);
-            return PiModelsEndpoint.BuildModels(connection, (await copilot.GetModelsAsync(ct)).Data);
+            return PiModelsEndpoint.BuildModels(connection, (await copilot.GetModelsAsync(refreshCts.Token)).Data);
         }
         catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }

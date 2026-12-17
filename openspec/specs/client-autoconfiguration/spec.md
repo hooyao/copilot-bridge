@@ -486,9 +486,29 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **WHEN** the provider cannot fetch models at startup
 - **THEN** it reports the failure and stays registered so a later picker refresh can recover without another configuration command
 
+#### Scenario: Several clients ask for model availability
+
+- **WHEN** Pi asks for models and authenticated model discovery is due
+- **THEN** the listener shares a single discovery refresh with a 15-second budget across callers
+- **AND** Pi receives the last successfully fetched account snapshot immediately if one exists
+- **AND** the next request can use the refreshed snapshot after a successful discovery
+- **AND** before the first successful load an unavailable catalog returns HTTP 503
+
+#### Scenario: The extension or configuration command requests the local catalog
+
+- **WHEN** the managed Pi extension or `config pi` requests `/pi/models`
+- **THEN** the local HTTP request has a 20-second budget
+- **AND** the extension honors any earlier Pi cancellation and retains the last successful list
+
+#### Scenario: A translated Responses stream loses the upstream connection
+
+- **WHEN** the upstream Responses stream ends without an authoritative terminal or encounters a transient stream read failure
+- **THEN** the bridge sends a Responses failure terminal with a retryable transport diagnostic
+- **AND** the bridge never replays the partial inference itself or presents the attempt as complete
+
 #### Scenario: Discovery fails after a successful refresh
 
-- **WHEN** a later catalog refresh fails
+- **WHEN** a later picker refresh fails to fetch a usable catalog
 - **THEN** Pi retains the last successful list for the current session and reports the refresh failure
 - **AND** a successful empty response clears the previous list
 - **AND** cancelled or superseded refresh publications cannot mutate the retained list

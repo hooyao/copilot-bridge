@@ -70,13 +70,19 @@ internal sealed class IrToResponsesOutboundAdapter : IClientOutboundAdapter<Mess
                 && ct.IsCancellationRequested;
             if (!downstreamCancelled)
             {
-                var failureCode = fault is UpstreamResponseFailedException upstreamFailure
-                    ? upstreamFailure.Code
-                    : null;
+                var upstreamFailure = fault as UpstreamResponseFailedException;
+                // Pi's turn retry classifier recognizes upstream_stream_read_error.
+                // Keep the failed terminal so the client discards this attempt before
+                // dispatching any tool calls, then let its own retry budget take over.
+                var interrupted = upstreamFailure?.Code == UpstreamResponseFailedException.IncompleteStreamCode
+                    || fault is UpstreamTimeoutException { Phase: UpstreamTimeoutPhase.StreamIdle }
+                    || (fault is not null && TransientUpstreamError.Is(fault));
                 foreach (var tail in sm.FlushTerminal(
                              failed: fault is not null,
-                             failureCode: failureCode,
-                             failureMessage: (fault as UpstreamResponseFailedException)?.ClientMessage))
+                             failureCode: interrupted ? "upstream_stream_read_error" : upstreamFailure?.Code,
+                             failureMessage: interrupted
+                                 ? "The upstream response stream was interrupted before completion."
+                                 : upstreamFailure?.ClientMessage))
                     yield return tail;
             }
         }
@@ -590,8 +596,8 @@ internal sealed class AnthropicToResponsesStream
             _stopReason = FailedStopReason;
         if (failed && !string.IsNullOrEmpty(failureCode))
             _failureCode = failureCode;
-        if (failed && failureMessage == UpstreamResponseFailedException.EncryptedContentMessage)
-            _failureMessage = UpstreamResponseFailedException.EncryptedContentMessage;
+        if (failed && failureMessage is not null)
+            _failureMessage = failureMessage;
         if (!_created)
         {
             _created = true;

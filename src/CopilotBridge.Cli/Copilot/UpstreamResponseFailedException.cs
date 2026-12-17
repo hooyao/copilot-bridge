@@ -10,6 +10,7 @@ namespace CopilotBridge.Cli.Copilot;
 internal sealed class UpstreamResponseFailedException : Exception
 {
     private const int MaxCodeLength = 64;
+    internal const string IncompleteStreamCode = "incomplete_stream";
     internal const string GenericClientMessage = "the upstream model backend failed mid-stream";
     internal const string EncryptedContentMessage = "Encrypted function output content could not be decrypted or decoded.";
 

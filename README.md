@@ -426,9 +426,15 @@ default later disappears from the account. Explicit CLI and project overrides
 retain their normal Pi precedence.
 
 The extension fetches `GET /pi/models` from the running bridge at startup and
-when Pi refreshes the picker. If a refresh fails, the picker retains the last
-successful list for this session. Inference requires a running bridge. Reopen
-`/model` after changing accounts or starting a previously offline bridge.
+when Pi refreshes the picker. The bridge shares one bounded discovery refresh
+across callers and serves its most recent account catalog while updating it in
+the background. A cold upstream discovery has a 15-second budget. The managed
+extension and `config pi` allow 20 seconds for the local `/pi/models` request.
+In Pi 1.10, `/model` itself cancels its refresh after 15 seconds and shows cached
+models. Reopen the picker if its first refresh times out near the bridge's
+deadline. If upstream discovery fails, the bridge can retry after the shared
+cooldown (default five minutes). Inference requires a running bridge. Reopen
+`/model` after starting a previously offline bridge.
 Reselect the model after account or capability changes so the active session uses
 the updated limits and reasoning choices.
 If the list is empty, check that the running bridge includes this endpoint,
@@ -437,7 +443,9 @@ is signed in, and matches the port shown by `copilot-bridge config status`.
 The picker shows only models enabled for selection by Copilot with a supported
 route and usable token limits. Gemini uses `/gemini/v1beta`, OpenAI Responses
 and Chat Completions use `/openai`, and Anthropic Messages uses `/claude`.
-Pi's Gemini adapter requests automatic tool selection on this provider.
+Pi's Gemini adapter requests automatic tool selection on this provider. If a
+translated Responses stream is interrupted, Pi can retry the failed turn using
+its own retry settings.
 The provider uses Pi's native local authentication, so an empty or stale saved
 Pi API key cannot hide the models or replace the local placeholder. Refreshes
 publish only after Pi accepts their generation; cancelled refreshes retain the list.

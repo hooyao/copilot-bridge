@@ -85,6 +85,11 @@ full set:
   - Pi's provider extension fetches `GET /pi/models` at startup and on catalog
     refresh. This metadata-only endpoint projects the authenticated Copilot
     catalog onto picker-enabled, routable chat models with usable limits.
+    Pi shares the authenticated model snapshot cache with Codex discovery. A cold
+    request waits up to 15 seconds for one shared upstream refresh. With an in-memory
+    snapshot, Pi gets it immediately while a due refresh runs in the background.
+    The managed extension and `config pi` allow 20 seconds for the local HTTP
+    request. Pi 1.10's `/model` picker applies its own 15-second refresh deadline.
     The extension keeps the list in memory and selects a protocol per model. The model vendor
     does not determine the endpoint. Copilot's Microsoft MAI models use the
     OpenAI Responses format and share the Responses endpoint with OpenAI models.
@@ -95,7 +100,10 @@ full set:
     the extension.
 - Copilot generation surfaces:
   - Copilot Anthropic at `/v1/messages`
-  - Copilot OpenAI at `/responses` and `/chat/completions`
+  - Copilot OpenAI at `/responses` and `/chat/completions`. The translated
+    Responses path reports premature EOF and stream read failures as a terminal
+    `response.failed` with a retryable transport diagnostic. Pi can retry the
+    failed turn under its own retry budget before dispatching its tool calls.
   - Copilot Google Interactions at `/interactions`
 - **Model substitution**: a client requesting a model the backend doesn't have
   reroutes to an equivalent (e.g. Claude Code asks for `claude-opus-4.8` but
@@ -789,7 +797,7 @@ consumers lease per call — one named client per upstream surface, see
 in-memory atomic Copilot auth lease), the immutable catalog/registry lookup tables (`ModelProfileCatalog`,
 `CodexModelProfileCatalog`, `IModelRegistry`), the Codex metadata services
 (`CodexCatalogSourceCache`, `CodexCatalogDiskStore`,
-`CodexCatalogOverlayService`, and `CodexCatalogProjector`),
+`CopilotModelCatalogCache`, and `CodexCatalogProjector`),
 `CopilotHeaderFactory`,
 `BridgeIoSink`, `RequestSummaryLogger`, all options, and the hosted services.
 
@@ -821,7 +829,7 @@ Codex (three-part query + corroborating complete User-Agent when prerelease)
       │    ├─ fresh validated process memory
       │    ├─ fresh/stale validated per-user disk record
       │    └─ exact official openai/codex tag (anonymous HTTPS, TTL + ETag)
-      ├─ CodexCatalogOverlayService → independent bounded live Copilot /models facts
+      ├─ CopilotModelCatalogCache → independent bounded live Copilot /models facts
       ├─ CodexSupplementalCatalog   → four digest-pinned reviewed GPT-6 resources
       └─ CodexCatalogProjector      → exact-slug merge + live overlay + stable ETag
 ```
@@ -885,10 +893,13 @@ Ownership is strict:
   example: explicit inference is supported, while `/codex/models` omits it until
   an exact official Codex catalog supplies the client-owned instruction record.
 
-`CodexCatalogOverlayService` is a singleton, single-flight, five-minute successful-
-overlay cache. A refresh failure serves its stale last known good overlay; a cold
-failure returns the compatible baseline without uplift, so metadata degradation
-never prevents otherwise healthy inference. That failure also establishes one
+`CopilotModelCatalogCache` is a singleton, single-flight, five-minute successful-
+snapshot cache shared with `/pi/models`. A shared refresh can run for up to 15
+seconds. Codex waits up to five seconds for it, then serves its compatible
+baseline or last successful overlay while the refresh can still finish. On a
+cold refresh failure Pi returns HTTP 503. With a loaded snapshot, both can
+serve their projections from the last successful refresh.
+Metadata degradation leaves inference available. A refresh failure establishes one
 process-local retry deadline using the exact
 `Codex.ModelCatalog.LiveOverlayFailureCooldownSeconds` value (default 300, valid
 range 1..3600). Polls before the deadline perform no upstream `/models` I/O and
