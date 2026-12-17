@@ -148,13 +148,21 @@ public sealed class PiConfiguratorTests
     }
 
     [Fact]
-    public void Hidden_aliases_and_hidden_Responses_models_are_not_picker_choices()
+    public void Hidden_or_ineligible_models_are_not_picker_choices()
     {
         var catalog = PiModelsEndpoint.BuildModels(Connection, [
             Model("gpt-3.5-turbo", "/chat/completions") with { ModelPickerEnabled = false },
             Model("gpt-4.1", "") with { SupportedEndpoints = null, ModelPickerEnabled = false },
             Model("gpt-5.4-nano", "/responses") with { ModelPickerEnabled = false },
             Model("gpt-6.2-sol", "/responses") with { Capabilities = null },
+            Model("gpt-6.2-sol", "/responses") with
+            {
+                Capabilities = new CopilotModelCapabilities
+                {
+                    Type = "embeddings",
+                    Limits = new CopilotModelLimits { MaxContextWindowTokens = 100_000, MaxOutputTokens = 16_384 },
+                },
+            },
             Model("gemini-4-neon", "/chat/completions"),
         ]);
         Assert.Empty(catalog);

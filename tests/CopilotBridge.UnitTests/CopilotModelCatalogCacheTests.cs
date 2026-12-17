@@ -1,4 +1,4 @@
-using CopilotBridge.Cli.Catalogs.Codex;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Models.Copilot;
 using Microsoft.Extensions.Logging;
@@ -7,7 +7,7 @@ using Xunit;
 
 namespace CopilotBridge.UnitTests;
 
-public sealed class CodexCatalogOverlayServiceTests
+public sealed class CopilotModelCatalogCacheTests
 {
     [Fact]
     public async Task ConcurrentColdRequestsShareOneRefresh()
@@ -85,6 +85,28 @@ public sealed class CodexCatalogOverlayServiceTests
     }
 
     [Fact]
+    public async Task AShorterCallerWaitDoesNotDiscardTheSharedColdRefresh()
+    {
+        var release = new TaskCompletionSource<CopilotModelsResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakeClient(() => release.Task);
+        var service = NewService(client);
+
+        var longerWait = service.GetAsync(serveStaleWhileRefreshing: true).AsTask();
+        var fallback = await service.GetAsync(maxWait: TimeSpan.FromMilliseconds(50)).AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.False(fallback.IsValidated);
+        Assert.Empty(fallback.Models);
+        Assert.False(longerWait.IsCompleted);
+        release.SetResult(Response("gpt-5.4"));
+
+        var refreshed = await longerWait.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(refreshed.IsValidated);
+        Assert.Equal("gpt-5.4", Assert.Single(refreshed.Models).Id);
+        Assert.Equal(1, client.CallCount);
+    }
+
+    [Fact]
     public async Task HangingRefreshAfterSuccessReturnsLastKnownGoodWithinCatalogBudget()
     {
         var now = DateTimeOffset.Parse("2026-08-05T00:00:00Z");
@@ -136,7 +158,7 @@ public sealed class CodexCatalogOverlayServiceTests
             client,
             () => now,
             failureCooldown: TimeSpan.FromSeconds(30),
-            logger: loggerFactory.CreateLogger<CodexCatalogOverlayService>());
+            logger: loggerFactory.CreateLogger<CopilotModelCatalogCache>());
 
         var failed = await service.GetAsync();
         for (var second = 1; second < 30; second++)
@@ -204,6 +226,36 @@ public sealed class CodexCatalogOverlayServiceTests
     }
 
     [Fact]
+    public async Task PickerServesLastValidatedCatalogWhileOneRefreshRechecksAvailability()
+    {
+        var now = DateTimeOffset.Parse("2026-08-05T00:00:00Z");
+        var refresh = new TaskCompletionSource<CopilotModelsResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakeClient(
+            () => Task.FromResult(Response("gpt-5.4")),
+            () => refresh.Task);
+        var service = NewService(client, () => now);
+        _ = await service.GetAsync(serveStaleWhileRefreshing: true);
+        now = now.AddMinutes(6);
+
+        var stale = await service.GetAsync(serveStaleWhileRefreshing: true)
+            .AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        await WaitForAsync(() => client.CallCount == 2);
+        var stillStale = await service.GetAsync(serveStaleWhileRefreshing: true)
+            .AsTask().WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.True(stale.IsStale);
+        Assert.Equal("gpt-5.4", Assert.Single(stillStale.Models).Id);
+
+        // An authoritative empty reply removes the previous account's choices.
+        refresh.SetResult(new CopilotModelsResponse());
+        var refreshed = await service.GetAsync();
+        Assert.True(refreshed.IsValidated);
+        Assert.Empty(refreshed.Models);
+        Assert.Empty((await service.GetAsync(serveStaleWhileRefreshing: true)).Models);
+        Assert.Equal(2, client.CallCount);
+    }
+
+    [Fact]
     public async Task CallerCancellationDoesNotCancelSharedRefresh()
     {
         var release = new TaskCompletionSource<CopilotModelsResponse>(
@@ -240,15 +292,15 @@ public sealed class CodexCatalogOverlayServiceTests
         Assert.Equal(2, client.CallCount);
     }
 
-    private static CodexCatalogOverlayService NewService(
+    private static CopilotModelCatalogCache NewService(
         FakeClient client,
         Func<DateTimeOffset>? utcNow = null,
         TimeSpan? refreshTimeout = null,
         TimeSpan? failureCooldown = null,
-        ILogger<CodexCatalogOverlayService>? logger = null) =>
+        ILogger<CopilotModelCatalogCache>? logger = null) =>
         new(
             client,
-            logger ?? NullLogger<CodexCatalogOverlayService>.Instance,
+            logger ?? NullLogger<CopilotModelCatalogCache>.Instance,
             TimeSpan.FromMinutes(5),
             refreshTimeout ?? TimeSpan.FromSeconds(5),
             failureCooldown ?? TimeSpan.FromMinutes(5),

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.ServerSentEvents;
+using System.Text.Json;
 using System.Text;
 using CopilotBridge.Cli.Auth;
 using CopilotBridge.Cli.Copilot;
@@ -81,11 +82,23 @@ public class CodexUpstreamTimeoutTests
     private static byte[] ResponsesPrefix() => Encoding.UTF8.GetBytes(
         "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n");
 
+    private static byte[] PartialToolPrefix() => [.. ResponsesPrefix(), .. Encoding.UTF8.GetBytes(
+        "event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_partial\",\"call_id\":\"call_partial\",\"name\":\"write\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\n"
+        + "event: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_partial\",\"output_index\":0,\"delta\":\"{\"}\n\n")];
+
     private static async Task<List<SseItem<string>>> DrainAsync(IAsyncEnumerable<SseItem<string>> stream)
     {
         var items = new List<SseItem<string>>();
         await foreach (var e in stream) items.Add(e);
         return items;
+    }
+
+    private sealed class BrokenResponseStream(byte[] prefix, IOException fault) : MemoryStream(prefix)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Position == Length
+                ? ValueTask.FromException<int>(fault)
+                : base.ReadAsync(buffer, ct);
     }
 
     // Serves `prefix`, then blocks (honouring the token) — upstream went silent.
@@ -147,6 +160,50 @@ public class CodexUpstreamTimeoutTests
     /// Contract: the Codex edge, not T3, catches the same propagated fault. T4
     /// writes one response.failed and no Anthropic error before rethrowing.
     /// </summary>
+    [Theory]
+    [InlineData("http-io")]
+    [InlineData("plain-io")]
+    [InlineData("eof")]
+    [InlineData("empty")]
+    public async Task Responses_EofWithoutTerminalReportsOneRetryableFailure(string interruption)
+    {
+        // Clients may retry a dropped turn but must never receive a completion
+        // terminal that would let them dispatch the failed attempt's tools.
+        var ctx = Ctx(stream: true);
+        IOException? readFault = interruption switch
+        {
+            "http-io" => new HttpIOException(HttpRequestError.ResponseEnded, "premature EOF"),
+            "plain-io" => new IOException("connection reset during response read"),
+            _ => null,
+        };
+        using var body = readFault is not null
+            ? new BrokenResponseStream(PartialToolPrefix(), readFault)
+            : new MemoryStream(interruption == "empty" ? [] : PartialToolPrefix());
+        var strategy = Strategy(new StubClient(StreamingResponse(body)), ctx, Timeouts(0, streamIdle: 0));
+        await strategy.ForwardAsync();
+        var adapter = new IrToResponsesOutboundAdapter(
+            ctx, NullLogger<IrToResponsesOutboundAdapter>.Instance);
+        var got = new List<SseItem<string>>();
+
+        var fault = await Record.ExceptionAsync(async () =>
+        {
+            await foreach (var item in adapter.AdaptStreamAsync(ctx.Response.EventStream!, default))
+                got.Add(item);
+        });
+
+        if (readFault is not null) Assert.Same(readFault, fault);
+        else Assert.IsType<UpstreamResponseFailedException>(fault);
+        if (interruption != "empty")
+            Assert.Contains(got, item => item.EventType == "response.function_call_arguments.delta");
+        Assert.DoesNotContain(got, item => item.EventType is "response.completed" or "response.incomplete"
+            or "response.output_item.done" or "response.function_call_arguments.done");
+        var terminal = Assert.Single(got, item => item.EventType == "response.failed");
+        using var payload = JsonDocument.Parse(terminal.Data);
+        Assert.Equal("upstream_stream_read_error",
+            payload.RootElement.GetProperty("response").GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal("response.failed", got[^1].EventType);
+    }
+
     [Fact]
     public async Task Codex_MidStreamStall_T4EmitsOneFailedThenRethrows()
     {
@@ -164,7 +221,10 @@ public class CodexUpstreamTimeoutTests
                 got.Add(item);
         });
 
-        Assert.Single(got, item => item.EventType == "response.failed");
+        var terminal = Assert.Single(got, item => item.EventType == "response.failed");
+        using var payload = JsonDocument.Parse(terminal.Data);
+        Assert.Equal("upstream_stream_read_error",
+            payload.RootElement.GetProperty("response").GetProperty("error").GetProperty("code").GetString());
         Assert.DoesNotContain(got, item => item.Data.Contains("overloaded_error"));
     }
 

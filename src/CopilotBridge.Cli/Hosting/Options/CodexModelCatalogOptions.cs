@@ -2,8 +2,8 @@ namespace CopilotBridge.Cli.Hosting.Options;
 
 /// <summary>
 /// Bound from <c>appsettings.json</c> section <c>Codex:ModelCatalog</c>.
-/// Controls only the Codex metadata endpoint; Responses inference remains
-/// available when discovery is disabled.
+/// Controls Codex metadata and the live model refresh cooldown shared with Pi.
+/// Responses inference remains available when discovery is disabled.
 /// </summary>
 internal sealed record class CodexModelCatalogOptions
 {

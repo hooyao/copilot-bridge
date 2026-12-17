@@ -1,4 +1,5 @@
 ﻿using CopilotBridge.Cli.Auth;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Catalogs.Codex;
 using CopilotBridge.Cli.Copilot;
 using CopilotBridge.Cli.Endpoints.ClaudeCode;
@@ -240,7 +241,7 @@ internal static class BridgeServiceCollectionExtensions
         // exact tag turns out to be absent.
         services.AddSingleton(CodexBundledCatalog.Load());
         services.AddSingleton<ICodexCatalogSourceCache, CodexCatalogSourceCache>();
-        services.AddSingleton<CodexCatalogOverlayService>();
+        services.AddSingleton<CopilotModelCatalogCache>();
         services.AddSingleton<CodexCatalogProjector>();
 
         // --- Logging sink (DI-owned, optional based on TracingOptions) ----

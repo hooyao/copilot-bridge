@@ -22,7 +22,7 @@ export default async function (pi: ExtensionAPI) {
     let status = 0;
     try {
       const response = await fetch(url, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         redirect: "error",
       });
       status = response.status;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CopilotBridge.Cli.Catalogs;
 using CopilotBridge.Cli.Catalogs.Codex;
 using CopilotBridge.Cli.Hosting.Options;
 using CopilotBridge.Cli.Models;
@@ -15,6 +16,8 @@ namespace CopilotBridge.Cli.Endpoints.Codex;
 /// <summary>Codex-native remote catalog at <c>GET /codex/models</c>.</summary>
 internal static class CodexModelsEndpoint
 {
+    private static readonly TimeSpan OverlayWaitTimeout = TimeSpan.FromSeconds(5);
+
     public static IEndpointRouteBuilder MapCodexModels(this IEndpointRouteBuilder app)
     {
         if (!app.ServiceProvider.GetRequiredService<IOptions<CodexModelCatalogOptions>>().Value.Enabled)
@@ -28,7 +31,7 @@ internal static class CodexModelsEndpoint
     public static async Task HandleAsync(
         HttpContext httpCtx,
         ICodexCatalogSourceCache sourceCache,
-        CodexCatalogOverlayService overlays,
+        CopilotModelCatalogCache overlays,
         CodexCatalogProjector projector)
     {
         var values = httpCtx.Request.Query["client_version"];
@@ -52,7 +55,7 @@ internal static class CodexModelsEndpoint
             return;
         }
 
-        var overlay = await overlays.GetAsync(httpCtx.RequestAborted);
+        var overlay = await overlays.GetAsync(httpCtx.RequestAborted, maxWait: OverlayWaitTimeout);
         var projection = projector.Project(exactVersion, resolution.Baseline!, overlay.Models, overlay.IsValidated);
         var response = new CodexModelsResponse { Models = projection.Models };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(response, JsonContext.Default.CodexModelsResponse);

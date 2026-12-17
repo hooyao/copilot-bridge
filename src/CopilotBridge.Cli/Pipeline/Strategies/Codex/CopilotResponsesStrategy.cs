@@ -354,14 +354,12 @@ internal sealed class CopilotResponsesStrategy : IUpstreamStrategy<MessagesReque
             resp.Dispose();
         }
 
-        // A clean TCP EOF is not a successful model terminal. If any Responses
-        // event arrived but no response.completed/incomplete followed, propagate a
-        // bounded fault exactly like a throwing disconnect so the downstream edge
-        // selects Anthropic event:error/truncation or Responses response.failed.
-        if (sm.SawUpstreamActivity && !sm.SawTerminal)
-            throw new UpstreamResponseFailedException("incomplete_stream");
+        // Responses clients need an authoritative model terminal. A clean EOF
+        // without one is an interruption, including when no event arrived.
+        if (!sm.SawTerminal && (preserveNativeEvents || sm.SawUpstreamActivity))
+            throw new UpstreamResponseFailedException(UpstreamResponseFailedException.IncompleteStreamCode);
 
-        // A genuinely empty stream retains the historical defensive terminal.
+        // The Anthropic edge retains its defensive terminal for an empty stream.
         foreach (var tail in sm.FlushTerminal())
             yield return tail;
     }

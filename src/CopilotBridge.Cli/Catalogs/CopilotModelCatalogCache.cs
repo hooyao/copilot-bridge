@@ -4,45 +4,45 @@ using CopilotBridge.Cli.Models.Copilot;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace CopilotBridge.Cli.Catalogs.Codex;
+namespace CopilotBridge.Cli.Catalogs;
 
-internal sealed record CodexCatalogOverlaySnapshot
+internal sealed record CopilotModelCatalogSnapshot
 {
     public required IReadOnlyList<CopilotModel> Models { get; init; }
     public required bool IsValidated { get; init; }
     public required bool IsStale { get; init; }
 }
 
-internal sealed class CodexCatalogOverlayService
+internal sealed class CopilotModelCatalogCache
 {
+    internal static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan DefaultRefreshTimeout = TimeSpan.FromSeconds(5);
     private readonly ICopilotClient _copilot;
-    private readonly ILogger<CodexCatalogOverlayService> _log;
+    private readonly ILogger<CopilotModelCatalogCache> _log;
     private readonly TimeSpan _ttl;
     private readonly TimeSpan _refreshTimeout;
     private readonly TimeSpan _failureCooldown;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly object _gate = new();
     private CacheEntry? _lastKnownGood;
-    private Task<CodexCatalogOverlaySnapshot>? _refresh;
+    private Task<CopilotModelCatalogSnapshot>? _refresh;
     private DateTimeOffset? _retryAfter;
 
-    public CodexCatalogOverlayService(
+    public CopilotModelCatalogCache(
         ICopilotClient copilot,
-        ILogger<CodexCatalogOverlayService> log,
+        ILogger<CopilotModelCatalogCache> log,
         IOptions<CodexModelCatalogOptions> options)
         : this(
             copilot,
             log,
             DefaultTtl,
-            DefaultRefreshTimeout,
+            RefreshTimeout,
             TimeSpan.FromSeconds(options.Value.LiveOverlayFailureCooldownSeconds),
             () => DateTimeOffset.UtcNow) { }
 
-    internal CodexCatalogOverlayService(
+    internal CopilotModelCatalogCache(
         ICopilotClient copilot,
-        ILogger<CodexCatalogOverlayService> log,
+        ILogger<CopilotModelCatalogCache> log,
         TimeSpan ttl,
         TimeSpan refreshTimeout,
         TimeSpan failureCooldown,
@@ -60,31 +60,48 @@ internal sealed class CodexCatalogOverlayService
         _utcNow = utcNow;
     }
 
-    public ValueTask<CodexCatalogOverlaySnapshot> GetAsync(CancellationToken ct = default)
+    public async ValueTask<CopilotModelCatalogSnapshot> GetAsync(
+        CancellationToken ct = default, bool serveStaleWhileRefreshing = false, TimeSpan? maxWait = null)
     {
-        Task<CodexCatalogOverlaySnapshot> refresh;
+        ct.ThrowIfCancellationRequested();
+        Task<CopilotModelCatalogSnapshot> refresh;
         lock (_gate)
         {
             var now = _utcNow();
             if (_lastKnownGood is { } cached && now - cached.RefreshedAt < _ttl)
-                return ValueTask.FromResult(Snapshot(cached.Models, validated: true, stale: false));
+                return Snapshot(cached.Models, validated: true, stale: false);
             if (_refresh is not null)
             {
                 refresh = _refresh;
             }
             else if (_retryAfter is { } retryAfter && now < retryAfter)
             {
-                return ValueTask.FromResult(FallbackSnapshot(_lastKnownGood));
+                return FallbackSnapshot(_lastKnownGood);
             }
             else
             {
                 refresh = _refresh = RefreshAsync();
             }
+            if (serveStaleWhileRefreshing && _lastKnownGood is { } stale)
+                return Snapshot(stale.Models, validated: true, stale: true);
         }
-        return new ValueTask<CodexCatalogOverlaySnapshot>(refresh.WaitAsync(ct));
+        if (maxWait is not { } budget)
+            return await refresh.WaitAsync(ct);
+
+        try
+        {
+            return await refresh.WaitAsync(budget, ct);
+        }
+        catch (TimeoutException)
+        {
+            ct.ThrowIfCancellationRequested();
+            // A shorter caller budget only bounds its response. The ongoing
+            // refresh can still publish a new snapshot for subsequent callers.
+            lock (_gate) return FallbackSnapshot(_lastKnownGood);
+        }
     }
 
-    private async Task<CodexCatalogOverlaySnapshot> RefreshAsync()
+    private async Task<CopilotModelCatalogSnapshot> RefreshAsync()
     {
         // Ensure GetAsync publishes the in-flight task before a test double or
         // cached HTTP handler can complete synchronously; otherwise finally may
@@ -117,8 +134,7 @@ internal sealed class CodexCatalogOverlayService
                 _retryAfter = _utcNow() + _failureCooldown;
             }
             _log.LogWarning(
-                "Copilot model metadata refresh failed ({ErrorType}); Codex catalog capacity "
-                + "is degraded; retry_in_seconds={RetryInSeconds}.",
+                "Copilot model metadata refresh failed ({ErrorType}); retry_in_seconds={RetryInSeconds}.",
                 ex.GetType().Name,
                 (long)_failureCooldown.TotalSeconds);
             return FallbackSnapshot(stale);
@@ -129,10 +145,10 @@ internal sealed class CodexCatalogOverlayService
         }
     }
 
-    private static CodexCatalogOverlaySnapshot Snapshot(IReadOnlyList<CopilotModel> models, bool validated, bool stale) =>
+    private static CopilotModelCatalogSnapshot Snapshot(IReadOnlyList<CopilotModel> models, bool validated, bool stale) =>
         new() { Models = models, IsValidated = validated, IsStale = stale };
 
-    private static CodexCatalogOverlaySnapshot FallbackSnapshot(CacheEntry? stale) =>
+    private static CopilotModelCatalogSnapshot FallbackSnapshot(CacheEntry? stale) =>
         stale is null
             ? Snapshot([], validated: false, stale: false)
             : Snapshot(stale.Models, validated: true, stale: true);
