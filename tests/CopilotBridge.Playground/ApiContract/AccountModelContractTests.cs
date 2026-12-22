@@ -100,9 +100,35 @@ public sealed class AccountModelContractTests
         Assert.Equal(error, await PostAsync("/codex/responses", rejected, status));
     }
 
+    [Fact]
+    public async Task Neon_chat_only_picker_efforts_match_streaming_Copilot()
+    {
+        using var credential = await ImagesSdkTests.StageDirectCredentialAsync();
+        using var client = new PlaygroundClient(credential.Path);
+        foreach (var effort in new[] { "none", "minimal", "low", "medium", "high", "xhigh", "max" })
+        {
+            var (status, body) = await client.TryRequestAsync(HttpMethod.Post, "/chat/completions", $$"""
+                {"model":"gemini-4-neon","reasoning_effort":"{{effort}}","stream":true,
+                 "stream_options":{"include_usage":true},"max_tokens":1024,
+                 "messages":[{"role":"user","content":"Reply OK."}]}
+                """);
+            if (effort is "none" or "minimal" or "max")
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, status);
+                Assert.Contains("invalid_reasoning_effort", body);
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.OK, status);
+                Assert.Contains("data: [DONE]", body);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("gemini-4-carbon", HttpStatusCode.BadRequest)]
     [InlineData("gemini-4-hydrogen", HttpStatusCode.OK)]
+    [InlineData("gemini-4-neon", HttpStatusCode.OK)]
     public async Task Gemini_xhigh_contract_is_model_specific(string id, HttpStatusCode expected)
     {
         using var credential = await ImagesSdkTests.StageDirectCredentialAsync();
@@ -112,6 +138,18 @@ public sealed class AccountModelContractTests
             """);
         Assert.Equal(expected, chat);
         if (chat == HttpStatusCode.BadRequest) Assert.Contains("invalid_reasoning_effort", reply);
+        // Some logins expose Neon only through Chat Completions. Require
+        // native xhigh only when this account advertises Interactions.
+        if (id == GeminiModels.Neon)
+        {
+            var (status, catalog) = await client.TryRequestAsync(HttpMethod.Get, "/models");
+            Assert.Equal(HttpStatusCode.OK, status);
+            var neon = JsonNode.Parse(catalog)!["data"]!.AsArray().Where(row => row?["id"]?.ToString() == id);
+            Assert.NotEmpty(neon);
+            if (!neon.Any(row => row!["supported_endpoints"]?.AsArray()
+                    .Any(endpoint => endpoint?.ToString() == "/interactions") == true))
+                return;
+        }
         var (native, body) = await client.TryRequestAsync(HttpMethod.Post, "/interactions", $$"""
             {"model":"{{id}}","store":false,"input":"Reply OK.","generation_config":{"thinking_level":"xhigh"} }
             """);

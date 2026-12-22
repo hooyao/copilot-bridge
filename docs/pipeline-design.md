@@ -93,6 +93,13 @@ full set:
     The extension keeps the list in memory and selects a protocol per model. The model vendor
     does not determine the endpoint. Copilot's Microsoft MAI models use the
     OpenAI Responses format and share the Responses endpoint with OpenAI models.
+    Pi exposes only verified thinking levels. Responses maps Pi `off` to
+    `none` when accepted. MAI Code 2.1 accepts `none` and rejects `minimal`,
+    while MAI Code 2 Flash accepts `minimal` and rejects `none`. For verified
+    Gemini IDs Pi prefers the native Gemini API when Copilot advertises
+    `/interactions`. Accounts advertising only `/chat/completions` use Pi's
+    OpenAI Chat adapter through `/openai`, including `reasoning_effort`.
+    Both paths expose low, medium and high, plus xhigh for Neon and Hydrogen.
     Its native Pi provider owns only nonsecret local authentication and publishes
     refreshed snapshots through Pi's generation check. Configuration persists a
     real account-selectable default in Pi settings; stale static bridge catalogs

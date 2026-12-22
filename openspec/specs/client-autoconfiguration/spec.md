@@ -476,6 +476,12 @@ Successful configuration SHALL persist `defaultProvider` as `copilot-bridge` and
 - **THEN** the models are selectable in one provider with the correct per-model API, URL, and capabilities
 - **AND** unrelated providers remain intact
 
+#### Scenario: Gemini discovery depends on the account
+
+- **WHEN** an eligible Gemini 4 Neon model advertises only `/chat/completions`
+- **THEN** Pi offers its exact ID through `openai-completions` with low, medium, high and xhigh reasoning
+- **AND** if the model also advertises `/interactions`, Pi offers one entry using `google-generative-ai`
+
 #### Scenario: Models from different vendors use OpenAI Responses
 
 - **WHEN** OpenAI and Microsoft MAI models have the same supported Responses API

@@ -174,7 +174,7 @@ public class CodexRequestBuildTests
     [InlineData("gpt-6.1-terra", "none", "none")]
     [InlineData("gpt-6.1-terra", "max", "max")]
     [InlineData("mai-code-2-flash", "ultra", "low")]
-    [InlineData("mai-code-2-flash", "none", "none")]
+    [InlineData("mai-code-2-flash", "none", "low")]
     [InlineData("mai-code-2-flash", "minimal", "minimal")]
     [InlineData("mai-code-2-flash", "max", "max")]
     [InlineData("gpt-6.2-astra", "none", "low")]
@@ -189,6 +189,9 @@ public class CodexRequestBuildTests
     [InlineData("mai-code-2", "ultra", "low")]
     [InlineData("mai-code-2", "none", "none")]
     [InlineData("mai-code-2", "max", "max")]
+    [InlineData("mai-code-2.1", "none", "none")]
+    [InlineData("mai-code-2.1", "minimal", "low")]
+    [InlineData("mai-code-2.1", "max", "max")]
     // small profile (MAI 1.1 Flash): accepts minimal/low/medium/high; DefaultEffort=high.
     [InlineData("mai-code-1.1-flash", "max", "high")]         // unaccepted → small default high
     [InlineData("mai-code-1.1-flash", "xhigh", "high")]       // unaccepted (small rejects xhigh) → default high

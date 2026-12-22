@@ -17,13 +17,13 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         var catalogPath = Environment.GetEnvironmentVariable("COPILOT_BRIDGE_TEST_PI_MODELS_FILE");
         if (string.IsNullOrEmpty(catalogPath))
         {
-            yield return [GeminiModels.Neon, "/gemini"];
-            yield return ["gemini-4-carbon", "/gemini"];
-            yield return ["gemini-4-hydrogen", "/gemini"];
-            yield return ["gpt-6.3-astra", "/openai"];
-            yield return ["grok-4.7", "/openai"];
-            yield return ["gpt-6.2-sol", "/openai"];
-            yield return ["mai-code-2", "/openai"];
+            yield return [GeminiModels.Neon];
+            yield return [GeminiModels.Carbon];
+            yield return [GeminiModels.Hydrogen];
+            yield return ["gpt-6.3-astra"];
+            yield return ["grok-4.7"];
+            yield return ["gpt-6.2-sol"];
+            yield return ["mai-code-2"];
             yield break;
         }
 
@@ -31,24 +31,30 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
         foreach (var model in catalog["models"]!.AsArray())
         {
             var id = model!["id"]!.GetValue<string>();
-            var route = new Uri(model["baseUrl"]!.GetValue<string>()).AbsolutePath;
-            yield return [id, route];
+            yield return [id];
         }
     }
 
     [Theory]
     [MemberData(nameof(ModelCases))]
-    public Task Pi_configured_provider_runs_multi_tool_task(string model, string route) =>
-        RunAsync(model, route, "low");
+    public Task Pi_configured_provider_runs_multi_tool_task(string model) =>
+        RunAsync(model, "low");
 
     [Fact]
-    public Task Pi_Grok_max_runs_multi_tool_task() => RunAsync("grok-4.7", "/openai", "max");
+    public Task Pi_Grok_max_runs_multi_tool_task() => RunAsync("grok-4.7", "max");
+
+    [Theory]
+    [InlineData(GeminiModels.Neon, "xhigh")]
+    [InlineData("mai-code-2.1", "off")]
+    [InlineData("mai-code-2-flash", "minimal")]
+    public Task Pi_native_effort_runs_multi_tool_task(string model, string effort) =>
+        RunAsync(model, effort);
 
     [Fact]
     public Task Pi_saved_empty_key_uses_default_bridge_provider_and_executes_multiple_tools() =>
-        RunAsync("gpt-6.3-astra", "/openai", "medium", emptySavedKey: true);
+        RunAsync("gpt-6.3-astra", "medium", emptySavedKey: true);
 
-    private async Task RunAsync(string model, string route, string effort, bool emptySavedKey = false)
+    private async Task RunAsync(string model, string effort, bool emptySavedKey = false)
     {
         const string provider = "copilot-bridge";
         var prompt = """
@@ -133,6 +139,7 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             Assert.True(generate.ExitCode == 0, (await configOutput) + (await configError));
         }
         File.Copy(Path.Combine(agent.Path, "extensions", "copilot-bridge.ts"), Path.Combine(bridge.TraceDir, "copilot-bridge.ts"));
+        string route;
         using (var discovery = new HttpClient())
         {
             var catalog = await discovery.GetStringAsync(bridge.BaseUrl + "/pi/models");
@@ -141,11 +148,12 @@ public sealed class PiNeonBehaviorTests(ITestOutputHelper output)
             {
                 var settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(agent.Path, "settings.json")))!;
                 model = settings["defaultModel"]!.GetValue<string>();
-                var selected = JsonNode.Parse(catalog)!["models"]!.AsArray()
-                    .Single(row => row!["id"]!.GetValue<string>() == model)!;
-                route = new Uri(selected["baseUrl"]!.GetValue<string>()).AbsolutePath;
                 effort = "client-default";
             }
+            // The account can offer the same ID on different protocols.
+            var selected = JsonNode.Parse(catalog)!["models"]!.AsArray()
+                .Single(row => row!["id"]!.GetValue<string>() == model)!;
+            route = new Uri(selected["baseUrl"]!.GetValue<string>()).AbsolutePath;
         }
         using (var http = new HttpClient())
         using (var retired = await http.PostAsync(bridge.BaseUrl + "/pi/v1/chat/completions", null))

@@ -31,8 +31,10 @@ public class CodexRoutingAndCatalogTests
         new object[] { "gpt-6.1-sol" },
         new object[] { "gpt-6.2-astra" },
         new object[] { "gpt-6.2-sol" },
+        new object[] { "gpt-6.3-astra" },
         new object[] { "gpt-5.6-luna-utility" },
         new object[] { "mai-code-2" },
+        new object[] { "mai-code-2.1" },
         new object[] { "gpt-5.4-nano" },
         new object[] { "gpt-6.1-terra" },
         new object[] { "mai-code-2-flash" },
@@ -167,7 +169,8 @@ public class CodexRoutingAndCatalogTests
     [InlineData("gpt-6.1-sol",    "low,medium,high,xhigh,max", false, true)]
     [InlineData("gpt-5.4-nano",   "none,low,medium,high,xhigh", false, true)]
     [InlineData("gpt-6.1-terra",  "none,low,medium,high,xhigh,max", false, true)]
-    [InlineData("mai-code-2-flash", "minimal,none,low,medium,high,xhigh,max", false, true)]
+    [InlineData("mai-code-2-flash", "minimal,low,medium,high,xhigh,max", false, true)]
+    [InlineData("mai-code-2.1", "none,low,medium,high,xhigh,max", false, false)]
     [InlineData("mai-code-1.1-flash", "minimal,low,medium,high", false, true)]
     public void Catalog_ProfilesMatchLiveContract(
         string id,
@@ -204,10 +207,10 @@ public class CodexRoutingAndCatalogTests
     }
 
     [Fact]
-    public void Catalog_HasAllSeventeenModels_AndUniformCoercions()
+    public void Catalog_HasAllReviewedModels_AndUniformCoercions()
     {
         var catalog = new CodexModelProfileCatalog();
-        Assert.Equal(17, catalog.Count);
+        Assert.Equal(CodexIds().Select(row => (string)row[0]).Order(StringComparer.Ordinal), catalog.KnownIds);
         // The three uniform coercions are catalog-level facts (apply to every model).
         Assert.True(CodexModelProfileCatalog.StripsServiceTier);
         Assert.True(CodexModelProfileCatalog.StripsStoreTrue);

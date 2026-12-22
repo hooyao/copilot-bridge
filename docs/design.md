@@ -227,3 +227,21 @@ wrong product. This verifies tool transport only for that model.
 The existing image routes cover Flare. Decision IDs returned 400 for a text
 probe and gpt-41-copilot rejected Chat Completions. The tested completion
 paths returned 404. None of those four IDs is advertised as a chat model.
+
+## 2026-12-22 Pi protocol selection and effort reconciliation
+
+Copilot advertised only Chat Completions for Neon on one installation and
+rejected Interactions there with HTTP 400. Another login exposed both routes.
+Pi selects one route per ID at discovery time, preferring Interactions when
+available. It never retries a failed generation on another protocol.
+
+On the test login all 17 picker-enabled chat models completed a real Pi
+read, write, edit and readback task. All 94 offered model and effort pairs
+matched direct Copilot probes. With discovery restricted to Chat Completions
+for Neon, Pi 1.8 at low and Pi 1.10 at xhigh completed the same task through
+the Windows native build. The upstream traces preserved all four tool IDs.
+
+MAI Code 2.1 accepts none and rejects minimal. Structured tool images produced
+inconsistent color answers, so this profile retains the text fallback for
+tool output. MAI Code 2 Flash now rejects none, including on a replayed Pi
+request. Its minimal tier still requires the absence of hosted web search.

@@ -441,8 +441,12 @@ If the list is empty, check that the running bridge includes this endpoint,
 is signed in, and matches the port shown by `copilot-bridge config status`.
 
 The picker shows only models enabled for selection by Copilot with a supported
-route and usable token limits. Gemini uses `/gemini/v1beta`, OpenAI Responses
-and Chat Completions use `/openai`, and Anthropic Messages uses `/claude`.
+route and usable token limits. OpenAI Responses and Chat Completions use
+`/openai`, and Anthropic Messages uses `/claude`. Gemini prefers
+`/gemini/v1beta` when Copilot advertises Interactions. If Copilot lists
+only Chat Completions for Gemini, Pi uses `/openai/chat/completions` with
+the same ID. For example, `pi --list-models copilot-bridge` shows
+`gemini-4-neon` on either route with low, medium, high and xhigh thinking.
 Pi's Gemini adapter requests automatic tool selection on this provider. If a
 translated Responses stream is interrupted, Pi can retry the failed turn using
 its own retry settings.
@@ -803,7 +807,7 @@ Enterprise administrators must explicitly enable the new-model policy during rol
 | ✅ M1 | Claude Code → Copilot Anthropic; identity adapters; full preprocessing pipeline |
 | ✅ M2 | Cross-platform publish (win-x64, win-arm64, linux-x64, osx-arm64) |
 | ✅ M3 | Codex (Responses shape) → `/codex/responses`; T1–T4 translators through the shared IR; command-auth `/codex/models` discovery with safe large-context limits; live `codex.exe` end-to-end |
-| ✅ M4 | Gemini 4 Carbon, Hydrogen and Neon on native Gemini Developer API, Anthropic Messages and Codex Responses. Pi uses native Gemini |
+| ✅ M4 | Gemini 4 Carbon, Hydrogen and Neon on native Gemini Developer API, Anthropic Messages and Codex Responses. Pi supports native Gemini and Chat Completions |
 
 ## References
 

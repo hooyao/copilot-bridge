@@ -47,7 +47,9 @@ internal static class PiModelsEndpoint
         var messages = new ModelProfileCatalog();
         var models = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var model in discovered.OrderBy(model => model.Id, StringComparer.Ordinal))
+        // Prefer Interactions even when discovery splits an ID across multiple rows.
+        foreach (var model in discovered.OrderBy(model => model.Id, StringComparer.Ordinal)
+                     .ThenByDescending(GeminiModels.SupportsNativeGateway))
         {
             var limits = model.Capabilities?.Limits;
             var supports = model.Capabilities?.Supports;
@@ -65,12 +67,20 @@ internal static class PiModelsEndpoint
             IReadOnlyList<string> efforts;
             JsonObject compat;
             var nativeGemini = GeminiModels.SupportsNativeGateway(model);
-            if (nativeGemini)
+            var geminiChat = GeminiModels.IsKnown(model.Id)
+                && endpoints.Contains("/chat/completions", StringComparer.Ordinal);
+            if (nativeGemini || geminiChat)
             {
-                api = "google-generative-ai";
-                url = connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion;
-                efforts = ["low", "medium", "high"];
-                compat = new JsonObject { ["supportsStrictMode"] = false };
+                // Copilot can expose the same ID with different endpoints per account.
+                api = nativeGemini ? "google-generative-ai" : "openai-completions";
+                url = nativeGemini
+                    ? connection.GeminiBaseUrl + "/" + GeminiModels.NativeApiVersion
+                    : connection.CodexBaseUrl;
+                // AccountModelContractTests.Gemini_xhigh_contract_is_model_specific
+                efforts = model.Id is GeminiModels.Neon or GeminiModels.Hydrogen
+                    ? ["low", "medium", "high", "xhigh"]
+                    : ["low", "medium", "high"];
+                compat = nativeGemini ? new JsonObject { ["supportsStrictMode"] = false } : ChatCompat(reasoning: true);
             }
             else if (OpenAiPassthroughModels.IsLegacyChat(model.Id)
                 && (endpoints.Count == 0 || endpoints.Contains("/chat/completions", StringComparer.Ordinal)))
@@ -78,14 +88,7 @@ internal static class PiModelsEndpoint
                 api = "openai-completions";
                 url = connection.CodexBaseUrl;
                 efforts = [];
-                compat = new JsonObject
-                {
-                    ["supportsStore"] = false,
-                    ["supportsDeveloperRole"] = false,
-                    ["supportsReasoningEffort"] = false,
-                    ["supportsStrictMode"] = false,
-                    ["maxTokensField"] = "max_tokens",
-                };
+                compat = ChatCompat(reasoning: false);
             }
             else if (model.Id == OpenAiPassthroughModels.Grok && endpoints.Contains("/responses", StringComparer.Ordinal))
             {
@@ -155,4 +158,13 @@ internal static class PiModelsEndpoint
         }
         return models;
     }
+
+    private static JsonObject ChatCompat(bool reasoning) => new()
+    {
+        ["supportsStore"] = false,
+        ["supportsDeveloperRole"] = false,
+        ["supportsReasoningEffort"] = reasoning,
+        ["supportsStrictMode"] = false,
+        ["maxTokensField"] = "max_tokens",
+    };
 }
