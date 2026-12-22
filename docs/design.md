@@ -235,7 +235,8 @@ rejected Interactions there with HTTP 400. Another login exposed both routes.
 Pi selects one route per ID at discovery time, preferring Interactions when
 available. It never retries a failed generation on another protocol.
 
-On the test login all 17 picker-enabled chat models completed a real Pi
+The [client event excerpts and probe results](pi-client-evidence-20261222.md)
+cover this reconciliation. All 17 picker-enabled chat models on the test login completed a real Pi
 read, write, edit and readback task. All 94 offered model and effort pairs
 matched direct Copilot probes. With discovery restricted to Chat Completions
 for Neon, Pi 1.8 at low and Pi 1.10 at xhigh completed the same task through
