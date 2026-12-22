@@ -322,7 +322,8 @@
       "tools_rejected": [
         "image_generation"
       ],
-      "supports_multimodal_function_output": false
+      "accepts_multimodal_function_output": true,
+      "multimodal_function_output_reliability": "unreliable"
     },
     "gpt-6.3-astra": {
       "effort": {

@@ -11,6 +11,19 @@ public partial class ResponsesProbe
 {
     private const string Astra63 = "gpt-6.3-astra";
 
+    [Theory]
+    [InlineData("mai-code-2.1")]
+    [InlineData("mai-code-2-flash")]
+    public async Task December2026_MaiContracts_MatchSnapshotAndCatalog(string model)
+    {
+        using var credential = await ImagesSdkTests.StageDirectCredentialAsync();
+        using var client = new PlaygroundClient(credential.Path);
+        var facts = await ProbeResponsesModelFactsAsync(client, model);
+        var expected = ContractSnapshot.ReadOrNull(ResponsesSnapshotFile)!["models"]![model]!.AsObject();
+        Assert.Empty(ContractSnapshot.Diff(expected, facts));
+        AssertCatalogMatchesLive(new JsonObject { [model] = facts }, requireCompleteCatalog: false);
+    }
+
     [Fact]
     public async Task December2026_AstraCandidateContract_MatchesLiveAndSnapshot()
     {

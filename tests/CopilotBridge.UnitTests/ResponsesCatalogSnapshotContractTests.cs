@@ -62,9 +62,20 @@ public sealed class ResponsesCatalogSnapshotContractTests
                 CodexModelProfileCatalog.DropsImageGenerationTool,
                 toolsRejected.Contains("image_generation"));
             Assert.Equal(profile.RejectsCustomTools, toolsRejected.Contains("custom_apply_patch"));
-            Assert.Equal(
-                profile.SupportsMultimodalFunctionOutput,
-                facts["supports_multimodal_function_output"]?.GetValue<bool>());
+            if (model == "mai-code-2.1")
+            {
+                // A single correct answer cannot establish reliable tool vision.
+                Assert.True(facts["accepts_multimodal_function_output"]?.GetValue<bool>());
+                Assert.Equal("unreliable", facts["multimodal_function_output_reliability"]?.GetValue<string>());
+                Assert.False(facts.ContainsKey("supports_multimodal_function_output"));
+                Assert.False(profile.SupportsMultimodalFunctionOutput);
+            }
+            else
+            {
+                Assert.Equal(
+                    profile.SupportsMultimodalFunctionOutput,
+                    facts["supports_multimodal_function_output"]?.GetValue<bool>());
+            }
         }
     }
 

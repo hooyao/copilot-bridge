@@ -188,8 +188,20 @@ public partial class ResponsesProbe
             ["effort"] = new JsonObject { ["accepted"] = effortAccepted, ["rejected"] = effortRejected },
             ["fields_rejected"] = fieldRejected,
             ["tools_rejected"] = toolRejected,
-            ["supports_multimodal_function_output"] = multimodal.Supported,
         };
+        if (model == "mai-code-2.1")
+        {
+            // Repeated 200/200 probes yielded both Black and Red for the same PNG
+            // (docs/pi-client-evidence-20261222.md). Keep the single answer in
+            // the probe log. Changing the reliability rating requires a new series.
+            modelFacts["accepts_multimodal_function_output"] =
+                multimodal.FirstStatus == System.Net.HttpStatusCode.OK &&
+                multimodal.SecondStatus == System.Net.HttpStatusCode.OK;
+            modelFacts["multimodal_function_output_reliability"] = "unreliable";
+            _output.WriteLine($"[{model}] observed tool image answer: {multimodal.Answer}");
+        }
+        else
+            modelFacts["supports_multimodal_function_output"] = multimodal.Supported;
         if (minimalWithWebSearchRejected is { } rejectedWithSearch)
             modelFacts["minimal_with_web_search_rejected"] = rejectedWithSearch;
         if (lowWithWebSearchAccepted is { } acceptedLowWithSearch)
@@ -256,6 +268,15 @@ public partial class ResponsesProbe
             Assert.True(
                 profile.RejectsCustomTools == toolsRejected.Contains("custom_apply_patch"),
                 $"{model}: catalog/live custom-tool rewrite fact differs");
+            if (facts["multimodal_function_output_reliability"] is { } reliability)
+            {
+                Assert.Equal("mai-code-2.1", model);
+                Assert.Equal("unreliable", reliability.GetValue<string>());
+                Assert.True(facts["accepts_multimodal_function_output"]?.GetValue<bool>(),
+                    $"{model}: structured tool images are no longer accepted on both turns");
+                Assert.False(profile.SupportsMultimodalFunctionOutput);
+                continue;
+            }
             var liveSupportsMultimodal = facts["supports_multimodal_function_output"]?.GetValue<bool>()
                 ?? throw new InvalidDataException($"{model}: live facts omit multimodal function-output support");
             Assert.True(
