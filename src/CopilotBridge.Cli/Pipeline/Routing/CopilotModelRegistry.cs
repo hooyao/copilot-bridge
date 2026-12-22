@@ -49,6 +49,7 @@ internal sealed class CopilotModelRegistry : IModelRegistry
         "gpt-6.2-sol",
         "gpt-5.6-luna-utility",
         "mai-code-2",
+        "mai-code-2.1",
         // October2026_CandidateContracts_Probe (2026-10-27): exact-id /responses
         // liveness and request contracts confirmed.
         "gpt-5.4-nano",

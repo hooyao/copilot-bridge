@@ -289,14 +289,23 @@ internal sealed class CodexModelProfileCatalog
             DefaultEffort = "low",
             SupportsMultimodalFunctionOutput = true,
         };
-        // MAI 2 accepts every swept tier except ultra, including none/minimal
-        // omitted from /models. Minimal with web_search is rejected; low with
-        // the same tool is accepted. Function/custom/web-search and structured
-        // image function output succeed on this exact id.
+        // ResponsesProbe.ProbeResponsesModelFactsAsync (2026-12-22): 2.1
+        // accepts none but rejects minimal. MultimodalFunctionOutputProbe
+        // repeatedly returned black for the red tool image on this exact ID.
+        yield return new CodexModelProfile
+        {
+            CanonicalId = "mai-code-2.1",
+            AcceptedEfforts = xlarge,
+            DefaultEffort = "low",
+            SupportsMultimodalFunctionOutput = false,
+        };
+
+        // The same sweep and a captured streaming Pi request confirmed
+        // Flash now rejects none. Minimal works without web search.
         yield return new CodexModelProfile
         {
             CanonicalId = "mai-code-2-flash",
-            AcceptedEfforts = ["minimal", "none", "low", "medium", "high", "xhigh", "max"],
+            AcceptedEfforts = ["minimal", "low", "medium", "high", "xhigh", "max"],
             DefaultEffort = "low",
             RejectsMinimalWithWebSearch = true,
             SupportsMultimodalFunctionOutput = true,

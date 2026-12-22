@@ -147,6 +147,49 @@ public sealed class PiConfiguratorTests
         Assert.Equal("max", models[3]!["thinkingLevelMap"]!["max"]!.GetValue<string>());
     }
 
+    // A selectable level must be sent unchanged on the model's native route.
+    // Missing keys would let Pi enable unsupported levels by default.
+    [Theory]
+    [InlineData("gemini-4-neon", "/interactions", "low,medium,high,xhigh")]
+    [InlineData("gemini-4-hydrogen", "/interactions", "low,medium,high,xhigh")]
+    [InlineData("gemini-4-carbon", "/interactions", "low,medium,high")]
+    [InlineData("mai-code-2.1", "/responses", "off,low,medium,high,xhigh,max")]
+    [InlineData("mai-code-2-flash", "/responses", "minimal,low,medium,high,xhigh,max")]
+    public void Picker_offers_exact_native_efforts(string id, string endpoint, string levels)
+    {
+        var entry = Assert.Single(PiModelsEndpoint.BuildModels(Connection, [Model(id, endpoint)]))!;
+        Assert.Equal(id, entry["id"]!.GetValue<string>());
+        Assert.Equal(endpoint == "/interactions" ? "google-generative-ai" : "openai-responses",
+            entry["api"]!.GetValue<string>());
+        var map = entry["thinkingLevelMap"]!.AsObject();
+        var supported = levels.Split(',');
+        foreach (var level in new[] { "off", "minimal", "low", "medium", "high", "xhigh", "max" })
+        {
+            Assert.True(map.ContainsKey(level), level);
+            var expected = supported.Contains(level) ? (level == "off" ? "none" : level) : null;
+            Assert.Equal(expected, map[level]?.GetValue<string>());
+        }
+    }
+
+    [Fact]
+    public void Neon_uses_chat_when_the_account_only_advertises_chat_and_prefers_native_when_available()
+    {
+        var chat = Model("gemini-4-neon", "/chat/completions");
+        var entry = Assert.Single(PiModelsEndpoint.BuildModels(Connection, [chat]))!;
+        AssertModel(entry, chat.Id, "openai-completions", "/openai", allowsImage: true);
+        Assert.True(entry["compat"]!["supportsReasoningEffort"]!.GetValue<bool>());
+        Assert.Equal("max_tokens", entry["compat"]!["maxTokensField"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""
+            {"off":null,"minimal":null,"low":"low","medium":"medium","high":"high","xhigh":"xhigh","max":null}
+            """), entry["thinkingLevelMap"]));
+
+        var both = chat with { SupportedEndpoints = ["/chat/completions", "/interactions"] };
+        var native = Assert.Single(PiModelsEndpoint.BuildModels(Connection, [both]))!;
+        AssertModel(native, chat.Id, "google-generative-ai", "/gemini/v1beta", allowsImage: false);
+        var split = Assert.Single(PiModelsEndpoint.BuildModels(Connection, [chat, Model(chat.Id, "/interactions")]));
+        Assert.True(JsonNode.DeepEquals(native, split));
+    }
+
     [Fact]
     public void Hidden_or_ineligible_models_are_not_picker_choices()
     {
@@ -163,7 +206,10 @@ public sealed class PiConfiguratorTests
                     Limits = new CopilotModelLimits { MaxContextWindowTokens = 100_000, MaxOutputTokens = 16_384 },
                 },
             },
-            Model("gemini-4-neon", "/chat/completions"),
+            Model("gemini-4-neon", "/chat/completions") with { ModelPickerEnabled = false },
+            Model("gemini-4-neon", "/chat/completions") with { Policy = new CopilotModelPolicy { State = "disabled" } },
+            Model("gemini-4-neon", "/responses"),
+            Model("gemini-4-unknown", "/chat/completions"),
         ]);
         Assert.Empty(catalog);
     }
